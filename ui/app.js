@@ -41,6 +41,7 @@
   const settingsUpdateRow = document.getElementById("settings-update-row");
   const setUpdateStatus = document.getElementById("set-update-status");
   const btnUpdateAction = document.getElementById("btn-update-action");
+  const btnQuitApp = document.getElementById("btn-quit-app");
   const btnSettingsCancel = document.getElementById("btn-settings-cancel");
   const btnSettingsSave = document.getElementById("btn-settings-save");
 
@@ -131,8 +132,8 @@
     screenIndex: 1,
     screenLabel: "Main",
     updateStatus: {
-      currentVersion: "2.5.0",
-      latestVersion: "2.5.0",
+      currentVersion: "2.5.2",
+      latestVersion: "2.5.2",
       updateAvailable: false,
       state: "idle",
       message: ""
@@ -475,7 +476,7 @@
 
       settingsUpdateRow.classList.toggle("is-hidden", state.isSetupMode);
       const upd = state.updateStatus || {};
-      const curVer = upd.currentVersion || "2.5.0";
+      const curVer = upd.currentVersion || "2.5.2";
       const latVer = upd.latestVersion || curVer;
       if (upd.state === "installing") {
         setUpdateStatus.textContent = tr("updateAvailableText", { ver: latVer, cur: curVer });
@@ -832,6 +833,9 @@
       sendToHost({ type: "checkUpdates" });
     }
   });
+  if (btnQuitApp) {
+    btnQuitApp.addEventListener("click", () => sendToHost({ type: "quitApp" }));
+  }
   btnSettingsCancel.addEventListener("click", closeSettingsDiscard);
 
   btnSettingsSave.addEventListener("click", () => {

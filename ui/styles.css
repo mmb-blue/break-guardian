@@ -828,10 +828,11 @@ body.browser-preview {
   position: absolute;
   top: 2px;
   right: 2px;
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: #6ee7b7;
+  background: var(--accent-focus);
+  box-shadow: 0 0 0 1.5px rgba(7, 9, 15, 0.92);
 }
 
 .footer-gear-btn.is-active {
@@ -916,6 +917,19 @@ body.browser-preview {
 .settings-update-row {
   padding-top: 4px;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.settings-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.ghost-btn.ghost-danger:hover {
+  border-color: rgba(252, 165, 165, 0.42);
+  background: rgba(252, 165, 165, 0.14);
+  color: #fecaca;
 }
 
 .ghost-btn.is-highlight {

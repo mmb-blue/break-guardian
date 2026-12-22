@@ -53,14 +53,16 @@ html, body {
   padding: 0;
   border: none;
   background: transparent;
-  cursor: pointer;
+  cursor: grab;
   display: flex;
   align-items: center;
   justify-content: center;
   transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.bunny-btn:active {
+.bunny-btn:active,
+.bunny-btn.is-dragging {
+  cursor: grabbing;
   transform: scale(0.95);
 }
 

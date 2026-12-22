@@ -808,6 +808,11 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 self?.pushHostState(triggerLunch: false)
             }
 
+        case "quitApp":
+            logger.log(source: .user, event: "QUIT", mode: activePhase, details: "from_settings")
+            logger.flushSync()
+            NSApp.terminate(nil)
+
         case "setMusicPref":
             if let enabled = body["enabled"] as? Bool {
                 bridge.isMusicPrefEnabled = enabled

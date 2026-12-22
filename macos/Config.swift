@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 struct GuardianConfig: Codable {
-    static let appVersion = "2.5.1"
+    static let appVersion = "2.5.2"
 
     var language: String
     var obsidianDailyDir: String

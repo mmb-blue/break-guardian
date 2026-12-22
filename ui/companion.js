@@ -40,18 +40,63 @@
     applyMood();
   });
 
-  let downPos = null;
-  dockBtn.addEventListener("mousedown", (e) => {
-    downPos = { x: e.screenX, y: e.screenY };
+  function postCompanion(payload) {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.companion) {
+      window.webkit.messageHandlers.companion.postMessage(payload);
+    }
+  }
+
+  let dragState = null;
+  let suppressNextClick = false;
+  dockBtn.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    suppressNextClick = false;
+    dragState = {
+      pointerId: e.pointerId,
+      startX: e.screenX,
+      startY: e.screenY,
+      lastX: e.screenX,
+      lastY: e.screenY,
+      moved: false
+    };
+    if (typeof dockBtn.setPointerCapture === "function") {
+      try { dockBtn.setPointerCapture(e.pointerId); } catch (_) {}
+    }
   });
-  dockBtn.addEventListener("click", (e) => {
-    // Only dock back if user didn't drag the bunny across the screen
-    if (downPos && Math.hypot(e.screenX - downPos.x, e.screenY - downPos.y) > 5) {
+  dockBtn.addEventListener("pointermove", (e) => {
+    if (!dragState || e.pointerId !== dragState.pointerId) return;
+    if (!dragState.moved && Math.hypot(e.screenX - dragState.startX, e.screenY - dragState.startY) <= 4) {
       return;
     }
-    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.companion) {
-      window.webkit.messageHandlers.companion.postMessage({ type: "dockBack" });
+    dragState.moved = true;
+    suppressNextClick = true;
+    dockBtn.classList.add("is-dragging");
+    const dx = e.screenX - dragState.lastX;
+    const dy = e.screenY - dragState.lastY;
+    dragState.lastX = e.screenX;
+    dragState.lastY = e.screenY;
+    if (dx !== 0 || dy !== 0) {
+      postCompanion({ type: "dragBy", dx, dy });
     }
+  });
+  const endDrag = (e) => {
+    if (!dragState || (e && e.pointerId !== undefined && e.pointerId !== dragState.pointerId)) return;
+    dockBtn.classList.remove("is-dragging");
+    if (dragState.moved) {
+      suppressNextClick = true;
+      setTimeout(() => { suppressNextClick = false; }, 120);
+    }
+    dragState = null;
+  };
+  dockBtn.addEventListener("pointerup", endDrag);
+  dockBtn.addEventListener("pointercancel", endDrag);
+
+  dockBtn.addEventListener("click", () => {
+    if (suppressNextClick) {
+      suppressNextClick = false;
+      return;
+    }
+    postCompanion({ type: "dockBack" });
   });
 
   window.CompanionHost = {

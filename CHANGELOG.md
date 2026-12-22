@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.5.2 — 2026-12-22
+
+### Improved
+- **Music picker copy:** Renamed the Finder browse button next to the Music dropdown from *"Choose…"* / *"Choisir…"* to *"+ Add…"* / *"+ Ajouter…"* so it no longer duplicates the dropdown action.
+- **Quit button in Settings:** Added a clean **Quit / Quitter** button inside Settings (`⚙️`) so users can close Break Guardian cleanly from the UI without using Activity Monitor.
+- **Update notification badge & draggable desktop bunny:** Refined the update badge dot on the `⚙️` Settings icon and fixed Pointer Events drag-and-drop directly on the detached desktop bunny (`Companion`) so dragging moves it across the screen while clicking docks it back into the burrow.
+
 ## v2.5.1 — 2026-12-22
 
 ### Security & Hardening

@@ -198,10 +198,31 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let body = message.body as? [String: Any],
               let type = body["type"] as? String else { return }
-        if type == "dockBack" {
+        switch type {
+        case "dockBack":
             DispatchQueue.main.async { [weak self] in
                 self?.onDockRequested?()
             }
+        case "dragBy":
+            guard let dx = (body["dx"] as? NSNumber)?.doubleValue,
+                  let dy = (body["dy"] as? NSNumber)?.doubleValue,
+                  dx.isFinite, dy.isFinite else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                let size = self.panel.frame.size
+                var next = NSPoint(x: self.panel.frame.origin.x + dx, y: self.panel.frame.origin.y - dy)
+                let center = NSPoint(x: next.x + size.width * 0.5, y: next.y + size.height * 0.5)
+                if let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(center) })
+                    ?? NSScreen.screens.first(where: { $0.visibleFrame.intersects(self.panel.frame) })
+                    ?? NSScreen.main {
+                    let vf = targetScreen.visibleFrame
+                    next.x = min(max(next.x, vf.minX), max(vf.minX, vf.maxX - size.width))
+                    next.y = min(max(next.y, vf.minY), max(vf.minY, vf.maxY - size.height))
+                }
+                self.panel.setFrameOrigin(next)
+            }
+        default:
+            break
         }
     }
 }

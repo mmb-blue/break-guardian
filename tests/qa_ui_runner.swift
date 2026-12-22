@@ -36,6 +36,7 @@ final class QARunner: NSObject, WKNavigationDelegate {
 
         let cfg = WKWebViewConfiguration()
         cfg.userContentController.add(recorder, name: "guardian")
+        cfg.userContentController.add(recorder, name: "companion")
         self.webView = WKWebView(frame: rect, configuration: cfg)
         self.webView.setValue(false, forKey: "drawsBackground")
         self.window.contentView = self.webView
@@ -352,6 +353,21 @@ final class QARunner: NSObject, WKNavigationDelegate {
         assert(compApproachLeaveMood == "focus", "Companion must return to focus after leaving approach box, got \(compApproachLeaveMood ?? "nil")")
         snapshot("qa_5_companion.png")
 
+        // Verify draggable desktop bunny: drag > 4px emits dragBy (no dockBack), normal click emits dockBack
+        recorder.clear()
+        _ = eval("""
+            const dockEl = document.getElementById('dock-btn');
+            dockEl.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, button: 0, screenX: 100, screenY: 100, bubbles: true }));
+            dockEl.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, button: 0, screenX: 122, screenY: 114, bubbles: true }));
+            dockEl.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, button: 0, screenX: 122, screenY: 114, bubbles: true }));
+            dockEl.click();
+        """)
+        assert(waitUntil(0.5) { self.recorder.count(of: "dragBy") >= 1 }, "Dragging companion bunny must post dragBy")
+        assert(recorder.count(of: "dockBack") == 0, "Dragging companion bunny must NOT trigger dockBack on mouseup click")
+        recorder.clear()
+        _ = eval("setTimeout(() => { document.getElementById('dock-btn').click(); }, 150);")
+        assert(waitUntil(0.6) { self.recorder.count(of: "dockBack") == 1 }, "Clicking companion bunny without drag must post dockBack")
+
         // Lunch carrot sprite row (7th row -> backgroundPosition 0% 100%)
         _ = eval("window.CompanionHost.sync({ mood: 'lunch', timer: 'Déj ?' });")
         _ = waitUntil(0.15) { false }
@@ -423,13 +439,24 @@ final class QARunner: NSObject, WKNavigationDelegate {
         _ = eval("window.BreakGuardianHost.collapse(); window.BreakGuardianHost.collapseIfNotTyping();")
         let settingsStayOpen = eval("document.getElementById('island-root').classList.contains('is-expanded') && !document.getElementById('panel-settings').classList.contains('is-hidden')") as? Bool ?? false
         assert(settingsStayOpen, "Settings panel must stay persistently open on outside-click/hover-out until Cancel or Save")
+        let addBtnText = eval("document.getElementById('btn-pick-music')?.textContent?.trim()") as? String ?? ""
+        assert(addBtnText == "+ Ajouter…", "Music add button in FR must read '+ Ajouter…', got '\(addBtnText)'")
+        let updateDotShown = eval("!document.getElementById('gear-update-dot').classList.contains('is-hidden')") as? Bool ?? false
+        assert(updateDotShown, "Gear update notification dot must show when updateAvailable=true")
+        let quitBtnVisible = eval("(document.getElementById('btn-quit-app')?.getBoundingClientRect().height ?? 0) > 10") as? Bool ?? false
+        assert(quitBtnVisible, "Quit button must be visible inside Settings")
         if let r = recorder.last(of: "resize"),
            let w = (r["width"] as? NSNumber)?.doubleValue,
            let h = (r["height"] as? NSNumber)?.doubleValue {
             window.setFrame(NSRect(x: 0, y: 0, width: w, height: h), display: true)
             webView.frame = NSRect(x: 0, y: 0, width: w, height: h)
         }
+        let settingsOverflow = eval("document.getElementById('card-view').scrollWidth > document.getElementById('card-view').clientWidth") as? Bool ?? true
+        assert(!settingsOverflow, "Settings card with Quit + Update buttons must NOT horizontally overflow 360px")
         snapshot("qa_14_settings.png")
+        recorder.clear()
+        _ = eval("document.getElementById('btn-quit-app').click();")
+        assert(waitUntil(0.5) { self.recorder.count(of: "quitApp") == 1 }, "Clicking Quit button in Settings must emit quitApp")
 
         print("✅ ALL WKWEBVIEW + NATIVE QA TESTS PASSED (7/7 suites, 0 regressions)")
     }
