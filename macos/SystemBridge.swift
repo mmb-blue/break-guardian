@@ -629,19 +629,26 @@ final class SystemBridge {
             : "- `\(hhmm)` · **\(minutes) min** — \(cleanNote)"
 
         if fmt == "markdown" {
-            try? FileManager.default.createDirectory(at: dailyDir, withIntermediateDirectories: true)
+            guard GuardianConfig.isSafeDestination(dailyDir), !GuardianConfig.isSymlink(at: dailyDir) else { return }
             let fileURL = dailyDir.appendingPathComponent("\(today).md")
+            guard GuardianConfig.isSafeDestination(fileURL, allowedExtensions: ["md"]), !GuardianConfig.isSymlink(at: fileURL) else { return }
             var content = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? "# Break Guardian — \(today)\n"
             if !content.hasSuffix("\n") { content.append("\n") }
             content.append("\(entry)\n")
-            try? content.write(to: fileURL, atomically: true, encoding: .utf8)
+            if let data = content.data(using: .utf8) {
+                try? GuardianConfig.writeAtomicSecure(data, to: fileURL, privateFile: false)
+            }
             return
         }
 
         // Default "obsidian": append into existing YYYY-MM-DD-Daily.md under ### 🐇 Sessions Focus (Break Guardian)
-        guard FileManager.default.fileExists(atPath: dailyDir.path) else { return }
+        guard GuardianConfig.isSafeDestination(dailyDir),
+              !GuardianConfig.isSymlink(at: dailyDir),
+              FileManager.default.fileExists(atPath: dailyDir.path) else { return }
         let fileURL = dailyDir.appendingPathComponent("\(today)-Daily.md")
-        guard var content = try? String(contentsOf: fileURL, encoding: .utf8) else { return }
+        guard GuardianConfig.isSafeDestination(fileURL, allowedExtensions: ["md"]),
+              !GuardianConfig.isSymlink(at: fileURL),
+              var content = try? String(contentsOf: fileURL, encoding: .utf8) else { return }
 
         let header = "### 🐇 Sessions Focus (Break Guardian)"
         if let range = content.range(of: header) {
@@ -659,7 +666,9 @@ final class SystemBridge {
             content.append("\n\(header)\n\(entry)\n")
         }
 
-        try? content.write(to: fileURL, atomically: true, encoding: .utf8)
+        if let data = content.data(using: .utf8) {
+            try? GuardianConfig.writeAtomicSecure(data, to: fileURL, privateFile: false)
+        }
     }
 
     // MARK: - Lunch Availability (11:30 - 14:00) & Gentle 13:00 Fallback

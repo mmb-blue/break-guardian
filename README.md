@@ -5,6 +5,7 @@ A calm, ADHD-friendly **Always-on-Top focus & break companion** for macOS, built
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-000000?style=flat-square&logo=apple)
 ![Swift 5.9+](https://img.shields.io/badge/Swift-5.9%2B-F05138?style=flat-square&logo=swift&logoColor=white)
 ![Zero Runtime Dependencies](https://img.shields.io/badge/Dependencies-Zero-22c55e?style=flat-square)
+![GitHub Downloads](https://img.shields.io/github/downloads/mmb-blue/break-guardian/total?style=flat-square&label=Downloads&color=22c55e)
 ![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)
 
 ![Break Guardian States Showcase](docs/assets/stages-showcase.png)

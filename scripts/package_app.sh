@@ -2,8 +2,12 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-2.5.0}"
+VERSION="${1:-2.5.1}"
 CLEAN_VERSION="${VERSION#v}"
+if [[ ! "$CLEAN_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+  echo "❌ Invalid release version '$VERSION' (expected numeric semver like 2.5.1)" >&2
+  exit 1
+fi
 BUILD_NUMBER="${CLEAN_VERSION//./}"
 if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
   BUILD_NUMBER="1"

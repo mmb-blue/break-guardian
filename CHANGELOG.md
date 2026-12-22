@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.5.1 — 2026-12-22
+
+### Security & Hardening
+- **HTTP redirect pinning & anti-downgrade verification (`AppUpdater`):** Validates HTTP 302 redirect destinations against trusted GitHub hosts via `URLSessionTaskDelegate`, verifies extracted `Contents/Info.plist` bundle identifier and exact target version (`> currentVersion`), rejects pre-release tags, enforces exact `SHA256SUMS.txt` filename uniqueness, checks against escaping symlinks inside extracted updates, creates `0o700` staging directories, restricts in-place updates strictly to `/Applications/` or `~/Applications/`, and detaches helper stdio cleanly with fallback exit checks.
+- **Symlink & path guardrails:** Added `!isSymlink` + atomic writes to `markdown`/`obsidian` daily session logs, re-validated `openEventLog` destinations (`log`/`txt`, non-symlink), blocked `~/.zshenv`, `~/.profile`, and `~/Library/Launch*` in `Config.isSafeDestination`, and strictly validated semver strings in `scripts/package_app.sh`.
+- **README downloads badge:** Added live GitHub Releases download counter badge in `README.md`.
+
 ## v2.5.0 — 2026-12-22
 
 ### Added

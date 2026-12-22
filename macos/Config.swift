@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 struct GuardianConfig: Codable {
-    static let appVersion = "2.5.0"
+    static let appVersion = "2.5.1"
 
     var language: String
     var obsidianDailyDir: String
@@ -289,7 +289,11 @@ struct GuardianConfig: Codable {
             return false
         }
         let home = expand("~").path
-        let sensitiveHome = ["/.ssh", "/.gnupg", "/.aws", "/.zshrc", "/.zprofile", "/.bashrc", "/.bash_profile"]
+        let sensitiveHome = [
+            "/.ssh", "/.gnupg", "/.aws",
+            "/.zshrc", "/.zprofile", "/.zshenv", "/.bashrc", "/.bash_profile", "/.profile",
+            "/Library/LaunchAgents", "/Library/LaunchDaemons"
+        ]
         if sensitiveHome.contains(where: { path == home + $0 || path.hasPrefix(home + $0 + "/") }) {
             return false
         }

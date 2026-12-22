@@ -39,17 +39,32 @@ import Foundation
 enum UpdaterQA {
     static func main() throws {
         precondition(AppUpdater.normalizeVersion("v2.5.0") == "2.5.0")
+        precondition(AppUpdater.normalizeVersion("v2.6.0-rc.1") == "")
         precondition(AppUpdater.isVersionNewer("2.5.1", than: "2.5.0") == true)
         precondition(AppUpdater.isVersionNewer("2.6.0", than: "2.5.9") == true)
         precondition(AppUpdater.isVersionNewer("2.5.0", than: "2.5.0") == false)
         precondition(AppUpdater.isVersionNewer("2.4.9", than: "2.5.0") == false)
         precondition(AppUpdater.isTrustedGitHubURL(URL(string: "https://github.com/mmb-blue/break-guardian/releases/latest")) == true)
         precondition(AppUpdater.isTrustedGitHubURL(URL(string: "https://objects.githubusercontent.com/file.zip")) == true)
+        precondition(AppUpdater.isTrustedGitHubURL(URL(string: "https://release-assets.githubusercontent.com/file.zip")) == true)
         precondition(AppUpdater.isTrustedGitHubURL(URL(string: "http://github.com/evil.zip")) == false)
         precondition(AppUpdater.isTrustedGitHubURL(URL(string: "https://evil.example.com/BreakGuardian.zip")) == false)
-        let sums = "f167b4f9b3c8938be1cb57efbca0dca8c5b275fadcc13b4b4711bf05f637995c  BreakGuardian-macOS-universal.zip\n"
+        precondition(AppUpdater.isInstalledApplicationsBundle(URL(fileURLWithPath: "/Applications/BreakGuardian.app")) == true)
+        let userApps = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/BreakGuardian.app")
+        precondition(AppUpdater.isInstalledApplicationsBundle(userApps) == true)
+        precondition(AppUpdater.isInstalledApplicationsBundle(URL(fileURLWithPath: "/Users/someone/Downloads/Applications/BreakGuardian.app")) == false)
+        precondition(AppUpdater.isInstalledApplicationsBundle(URL(fileURLWithPath: "/Volumes/BreakGuardian/BreakGuardian.app")) == false)
+        let sums = """
+        f167b4f9b3c8938be1cb57efbca0dca8c5b275fadcc13b4b4711bf05f637995c  BreakGuardian-macOS-universal.zip
+        aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  nested/Other.zip
+        """
         precondition(AppUpdater.parseExpectedSHA256(from: sums, assetName: "BreakGuardian-macOS-universal.zip") == "f167b4f9b3c8938be1cb57efbca0dca8c5b275fadcc13b4b4711bf05f637995c")
         precondition(AppUpdater.parseExpectedSHA256(from: sums, assetName: "Other.zip") == nil)
+        let conflictSums = """
+        f167b4f9b3c8938be1cb57efbca0dca8c5b275fadcc13b4b4711bf05f637995c  BreakGuardian-macOS-universal.zip
+        bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb  BreakGuardian-macOS-universal.zip
+        """
+        precondition(AppUpdater.parseExpectedSHA256(from: conflictSums, assetName: "BreakGuardian-macOS-universal.zip") == nil)
         let tmpFile = FileManager.default.temporaryDirectory.appendingPathComponent("bg_sha_test_\(UUID().uuidString).bin")
         try Data("hello".utf8).write(to: tmpFile)
         defer { try? FileManager.default.removeItem(at: tmpFile) }

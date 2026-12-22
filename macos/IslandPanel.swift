@@ -785,6 +785,8 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
 
         case "openEventLog":
             let logURL = GuardianConfig.expand(config.eventLogFile)
+            guard GuardianConfig.isSafeDestination(logURL, allowedExtensions: ["log", "txt"]),
+                  !GuardianConfig.isSymlink(at: logURL) else { break }
             if !FileManager.default.fileExists(atPath: logURL.path) {
                 logger.log(source: .system, event: "OPEN_LOGS", mode: activePhase, details: "created_on_view")
             }

@@ -24,9 +24,26 @@ struct AppUpdateStatus {
     }
 }
 
+private final class TrustedGitHubRedirectDelegate: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        if AppUpdater.isTrustedGitHubURL(request.url) {
+            completionHandler(request)
+        } else {
+            completionHandler(nil)
+        }
+    }
+}
+
 final class AppUpdater {
     private static let latestReleaseAPI = URL(string: "https://api.github.com/repos/mmb-blue/break-guardian/releases/latest")!
     private static let fallbackReleasePage = "https://github.com/mmb-blue/break-guardian/releases/latest"
+    private static let expectedBundleIdentifier = "com.mmbblue.breakguardian"
     private static let allowedDownloadHosts: Set<String> = [
         "github.com",
         "api.github.com",
@@ -35,6 +52,12 @@ final class AppUpdater {
     ]
 
     private let lock = NSLock()
+    private let redirectDelegate = TrustedGitHubRedirectDelegate()
+    private lazy var session: URLSession = {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: cfg, delegate: redirectDelegate, delegateQueue: nil)
+    }()
     private(set) var status: AppUpdateStatus
 
     init() {
@@ -62,10 +85,12 @@ final class AppUpdater {
     static func normalizeVersion(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let withoutV = (trimmed.hasPrefix("v") || trimmed.hasPrefix("V")) ? String(trimmed.dropFirst()) : trimmed
-        let clean = withoutV.split(separator: "-", maxSplits: 1).first.map(String.init) ?? withoutV
-        let parts = clean.split(separator: ".")
-        guard !parts.isEmpty, parts.allSatisfy({ Int($0) != nil }) else { return "" }
-        return clean
+        guard !withoutV.isEmpty, !withoutV.contains("-") else { return "" }
+        let parts = withoutV.split(separator: ".", omittingEmptySubsequences: false)
+        guard !parts.isEmpty, parts.allSatisfy({ !$0.isEmpty && $0.unicodeScalars.allSatisfy { $0.value >= 0x30 && $0.value <= 0x39 } }) else {
+            return ""
+        }
+        return withoutV
     }
 
     static func isVersionNewer(_ candidate: String, than current: String) -> Bool {
@@ -90,7 +115,25 @@ final class AppUpdater {
         return allowedDownloadHosts.contains(host)
     }
 
+    static func isInstalledApplicationsBundle(_ bundleURL: URL) -> Bool {
+        guard !GuardianConfig.isSymlink(at: bundleURL) else { return false }
+        let resolved = bundleURL.standardizedFileURL.resolvingSymlinksInPath()
+        let path = resolved.path
+        let userAppsDir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Applications")
+            .standardizedFileURL
+            .resolvingSymlinksInPath()
+            .path + "/"
+        guard resolved.pathExtension == "app",
+              !path.hasPrefix("/Volumes/"),
+              path.hasPrefix("/Applications/") || path.hasPrefix(userAppsDir) else {
+            return false
+        }
+        return true
+    }
+
     static func parseExpectedSHA256(from sumsText: String, assetName: String) -> String? {
+        var matched: [String] = []
         for rawLine in sumsText.split(separator: "\n") {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !line.isEmpty else { continue }
@@ -98,13 +141,14 @@ final class AppUpdater {
             guard parts.count >= 2 else { continue }
             let hash = String(parts[0]).lowercased()
             let file = String(parts.last!).trimmingCharacters(in: CharacterSet(charactersIn: "*"))
-            if (file == assetName || file.hasSuffix("/" + assetName)),
+            if (file == assetName || file == "./" + assetName),
                hash.count == 64,
                hash.unicodeScalars.allSatisfy({ ($0.value >= 0x30 && $0.value <= 0x39) || ($0.value >= 0x61 && $0.value <= 0x66) }) {
-                return hash
+                matched.append(hash)
             }
         }
-        return nil
+        guard let first = matched.first, matched.allSatisfy({ $0 == first }) else { return nil }
+        return first
     }
 
     static func computeSHA256Hex(of fileURL: URL) throws -> String {
@@ -136,10 +180,14 @@ final class AppUpdater {
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         req.setValue("BreakGuardian/\(cur)", forHTTPHeaderField: "User-Agent")
 
-        URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
+        session.dataTask(with: req) { [weak self] data, response, error in
             guard let self = self else { return }
             if let error = error {
                 self.finishCheckWithError(silent: silent, current: cur, msg: error.localizedDescription, completion: completion)
+                return
+            }
+            if let respURL = response?.url, !Self.isTrustedGitHubURL(respURL) {
+                self.finishCheckWithError(silent: silent, current: cur, msg: "Untrusted redirect host", completion: completion)
                 return
             }
             if let http = response as? HTTPURLResponse, http.statusCode != 200 {
@@ -233,9 +281,7 @@ final class AppUpdater {
         }
 
         let bundleURL = Bundle.main.bundleURL.standardizedFileURL.resolvingSymlinksInPath()
-        guard bundleURL.pathExtension == "app",
-              !bundleURL.path.hasPrefix("/Volumes/"),
-              bundleURL.path.contains("/Applications/") else {
+        guard Self.isInstalledApplicationsBundle(bundleURL) else {
             let releaseURL = URL(string: curStatus.releaseURL)
             status = AppUpdateStatus(
                 currentVersion: curStatus.currentVersion,
@@ -275,7 +321,7 @@ final class AppUpdater {
             do {
                 let stageDir = FileManager.default.temporaryDirectory
                     .appendingPathComponent("BreakGuardianUpdate-\(UUID().uuidString)")
-                try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
+                try GuardianConfig.ensureDirectory(at: stageDir, privatePermissions: true)
 
                 let sumsData = try self.downloadSync(from: shaURL)
                 guard let sumsText = String(data: sumsData, encoding: .utf8),
@@ -303,10 +349,14 @@ final class AppUpdater {
 
                 let stagedApp = extractDir.appendingPathComponent("BreakGuardian.app")
                 let stagedBin = stagedApp.appendingPathComponent("Contents/MacOS/BreakGuardian")
-                guard FileManager.default.isExecutableFile(atPath: stagedBin.path) else {
+                guard !GuardianConfig.isSymlink(at: stagedApp),
+                      !GuardianConfig.isSymlink(at: stagedBin),
+                      FileManager.default.isExecutableFile(atPath: stagedBin.path) else {
                     try? FileManager.default.removeItem(at: stageDir)
                     throw NSError(domain: "BreakGuardian", code: 5, userInfo: [NSLocalizedDescriptionKey: "Invalid app bundle"])
                 }
+
+                try Self.verifyExtractedBundle(stagedApp, expectedVersion: curStatus.latestVersion, currentVersion: curStatus.currentVersion)
 
                 _ = try? self.runTool("/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", stagedApp.path])
                 let verifyCode = try self.runTool("/usr/bin/codesign", args: ["--verify", "--deep", "--strict", stagedApp.path])
@@ -339,6 +389,41 @@ final class AppUpdater {
         }
     }
 
+    static func verifyExtractedBundle(_ stagedApp: URL, expectedVersion: String, currentVersion: String) throws {
+        let resolvedRoot = stagedApp.standardizedFileURL.resolvingSymlinksInPath().path
+        let rootPrefix = resolvedRoot.hasSuffix("/") ? resolvedRoot : resolvedRoot + "/"
+        if let enumerator = FileManager.default.enumerator(
+            at: stagedApp,
+            includingPropertiesForKeys: [.isSymbolicLinkKey],
+            options: []
+        ) {
+            for case let itemURL as URL in enumerator {
+                if GuardianConfig.isSymlink(at: itemURL) {
+                    let targetPath = itemURL.resolvingSymlinksInPath().path
+                    guard targetPath == resolvedRoot || targetPath.hasPrefix(rootPrefix) else {
+                        throw NSError(domain: "BreakGuardian", code: 7, userInfo: [NSLocalizedDescriptionKey: "Unsafe symlink inside update bundle"])
+                    }
+                }
+            }
+        }
+
+        let plistURL = stagedApp.appendingPathComponent("Contents/Info.plist")
+        guard !GuardianConfig.isSymlink(at: plistURL),
+              let plist = NSDictionary(contentsOf: plistURL),
+              let bundleId = plist["CFBundleIdentifier"] as? String,
+              bundleId == expectedBundleIdentifier,
+              let rawVersion = plist["CFBundleShortVersionString"] as? String else {
+            throw NSError(domain: "BreakGuardian", code: 8, userInfo: [NSLocalizedDescriptionKey: "Invalid update bundle metadata"])
+        }
+        let extractedVer = normalizeVersion(rawVersion)
+        let targetVer = normalizeVersion(expectedVersion)
+        guard !extractedVer.isEmpty,
+              extractedVer == targetVer,
+              isVersionNewer(extractedVer, than: currentVersion) else {
+            throw NSError(domain: "BreakGuardian", code: 9, userInfo: [NSLocalizedDescriptionKey: "Update version check failed"])
+        }
+    }
+
     private func downloadSync(from url: URL) throws -> Data {
         guard Self.isTrustedGitHubURL(url) else {
             throw NSError(domain: "BreakGuardian", code: 10, userInfo: [NSLocalizedDescriptionKey: "Untrusted update host"])
@@ -350,16 +435,21 @@ final class AppUpdater {
         var outData: Data?
         var outErr: Error?
         var httpCode: Int = 0
-        URLSession.shared.dataTask(with: req) { data, resp, err in
+        var finalURL: URL?
+        session.dataTask(with: req) { data, resp, err in
             outData = data
             outErr = err
             httpCode = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            finalURL = resp?.url
             sem.signal()
         }.resume()
         if sem.wait(timeout: .now() + 26.0) == .timedOut {
             throw NSError(domain: "BreakGuardian", code: 11, userInfo: [NSLocalizedDescriptionKey: "Download timed out"])
         }
         if let err = outErr { throw err }
+        guard Self.isTrustedGitHubURL(finalURL) else {
+            throw NSError(domain: "BreakGuardian", code: 13, userInfo: [NSLocalizedDescriptionKey: "Untrusted redirect target"])
+        }
         guard httpCode == 200, let data = outData else {
             throw NSError(domain: "BreakGuardian", code: 12, userInfo: [NSLocalizedDescriptionKey: "Download failed (HTTP \(httpCode))"])
         }
@@ -400,14 +490,22 @@ final class AppUpdater {
             mv "$BACKUP" "$TARGET" 2>/dev/null || true
             mkdir -p "$(dirname "$FALLBACK")"
             rm -rf "$FALLBACK"
-            /usr/bin/ditto "$STAGED" "$FALLBACK"
-            FINAL_TARGET="$FALLBACK"
+            if /usr/bin/ditto "$STAGED" "$FALLBACK"; then
+              FINAL_TARGET="$FALLBACK"
+            else
+              rm -rf "$STAGE_DIR"
+              exit 1
+            fi
           fi
         else
           mkdir -p "$(dirname "$FALLBACK")"
           rm -rf "$FALLBACK"
-          /usr/bin/ditto "$STAGED" "$FALLBACK"
-          FINAL_TARGET="$FALLBACK"
+          if /usr/bin/ditto "$STAGED" "$FALLBACK"; then
+            FINAL_TARGET="$FALLBACK"
+          else
+            rm -rf "$STAGE_DIR"
+            exit 1
+          fi
         fi
         /usr/bin/xattr -dr com.apple.quarantine "$FINAL_TARGET" 2>/dev/null || true
         rm -rf "$STAGE_DIR"
@@ -416,8 +514,9 @@ final class AppUpdater {
         let helper = Process()
         helper.executableURL = URL(fileURLWithPath: "/bin/sh")
         helper.arguments = ["-c", script, "bg_updater", String(pid), stagedApp.path, currentApp.path, userApps, stageDir.path]
-        helper.standardOutput = Pipe()
-        helper.standardError = Pipe()
+        helper.standardInput = FileHandle.nullDevice
+        helper.standardOutput = FileHandle.nullDevice
+        helper.standardError = FileHandle.nullDevice
         try helper.run()
     }
 }
