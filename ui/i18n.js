@@ -131,7 +131,10 @@
       // Companion
       companionPillDefault: "Zzz · dock back",
       companionPillTimer: "{timer} · dock back",
-      companionBtnTitle: "Click to dock bunny back (or drag to move)"
+      companionBtnTitle: "Click to dock bunny back (or drag to move)",
+      companionDockTitle: "Dock bunny back into notch",
+      companionResetTitle: "Reset to bottom-right",
+      companionResetAria: "Reset bunny to bottom-right corner"
     },
     fr: {
       openPillAria: "Ouvrir Break Guardian",
@@ -261,7 +264,10 @@
 
       companionPillDefault: "Zzz · rentrer",
       companionPillTimer: "{timer} · rentrer",
-      companionBtnTitle: "Cliquer pour faire rentrer le lapin (ou glisser pour déplacer)"
+      companionBtnTitle: "Cliquer pour faire rentrer le lapin (ou glisser pour déplacer)",
+      companionDockTitle: "Rentrer le lapin dans son terrier",
+      companionResetTitle: "Remettre en bas à droite",
+      companionResetAria: "Remettre le lapin en bas à droite"
     }
   };
 

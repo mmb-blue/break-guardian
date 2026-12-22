@@ -25,26 +25,67 @@ html, body {
   gap: 4px;
 }
 
-.hover-pill {
+.hover-bar {
   opacity: 0;
   transform: translateY(4px);
   transition: opacity 180ms ease, transform 180ms ease;
-  padding: 3px 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.stage:hover .hover-bar,
+.stage.is-hovering .hover-bar {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.hover-pill,
+.corner-reset-btn {
+  height: 22px;
   border-radius: 999px;
-  background: rgba(8, 10, 16, 0.86);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 10, 16, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   color: #f6f4ef;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.hover-pill {
+  padding: 0 9px;
   font-size: 11px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  pointer-events: none;
 }
 
-.stage:hover .hover-pill,
-.stage.is-hovering .hover-pill {
-  opacity: 1;
-  transform: translateY(0);
+.corner-reset-btn {
+  width: 22px;
+  padding: 0;
+  flex-shrink: 0;
+  color: #a7f3d0;
+}
+
+.hover-pill:hover,
+.corner-reset-btn:hover {
+  background: rgba(24, 29, 44, 0.94);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.hover-pill:active,
+.corner-reset-btn:active {
+  transform: scale(0.93);
+}
+
+.corner-ico {
+  width: 12px;
+  height: 12px;
+  display: block;
 }
 
 .bunny-btn {

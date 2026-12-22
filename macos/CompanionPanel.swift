@@ -29,7 +29,7 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
     var panelWindow: NSWindow { panel }
 
     override init() {
-        let initialRect = NSRect(x: 0, y: 0, width: 122, height: 132)
+        let initialRect = NSRect(x: 0, y: 0, width: 144, height: 132)
         self.panel = IslandPanel(
             contentRect: initialRect,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -112,17 +112,30 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
         }
     }
 
+    private func pushProximity(force: Bool = false) {
+        let loc = NSEvent.mouseLocation
+        let frame = panel.frame
+        let near = frame.insetBy(dx: -100, dy: -100).contains(loc)
+        let hovering = frame.contains(loc)
+        if force {
+            lastNearState = near
+            lastHoverState = hovering
+            let js = "window.CompanionHost && window.CompanionHost.setProximity(\(near ? "true" : "false"), \(hovering ? "true" : "false"));"
+            DispatchQueue.main.async { [weak self] in
+                self?.webView.evaluateJavaScript(js, completionHandler: nil)
+            }
+        } else {
+            pushProximityIfChanged(near: near, hovering: hovering)
+        }
+    }
+
     private func startProximityWatch() {
         proximityTimer?.invalidate()
         lastNearState = false
         lastHoverState = false
         proximityTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
             guard let self = self, self.isVisible else { return }
-            let loc = NSEvent.mouseLocation
-            let frame = self.panel.frame
-            let near = frame.insetBy(dx: -100, dy: -100).contains(loc)
-            let hovering = frame.contains(loc)
-            self.pushProximityIfChanged(near: near, hovering: hovering)
+            self.pushProximity(force: false)
         }
     }
 
@@ -172,7 +185,7 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
         guard !screens.isEmpty else { return }
         let screen = screens[currentScreenIndex % screens.count]
         let vf = screen.visibleFrame
-        let originX = round(vf.maxX - 134)
+        let originX = round(vf.maxX - 156)
         let originY = round(vf.minY + 18)
         panel.setFrameOrigin(NSPoint(x: originX, y: originY))
     }
@@ -220,6 +233,16 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
                     next.y = min(max(next.y, vf.minY), max(vf.minY, vf.maxY - size.height))
                 }
                 self.panel.setFrameOrigin(next)
+            }
+        case "resetCorner":
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                self.positionAtCornerIfNeeded(force: true)
+                self.pushProximity(force: true)
+            }
+        case "refreshProximity":
+            DispatchQueue.main.async { [weak self] in
+                self?.pushProximity(force: true)
             }
         default:
             break

@@ -2,6 +2,7 @@
   const stage = document.querySelector(".stage");
   const slot = document.getElementById("bunny-slot");
   const hoverPill = document.getElementById("hover-pill");
+  const resetCornerBtn = document.getElementById("reset-corner-btn");
   const dockBtn = document.getElementById("dock-btn");
   const sprite = window.BreakGuardianBunny.mount(slot);
   const i18n = window.BreakGuardianI18N;
@@ -82,9 +83,11 @@
   const endDrag = (e) => {
     if (!dragState || (e && e.pointerId !== undefined && e.pointerId !== dragState.pointerId)) return;
     dockBtn.classList.remove("is-dragging");
-    if (dragState.moved) {
+    const didMove = dragState.moved;
+    if (didMove) {
       suppressNextClick = true;
       setTimeout(() => { suppressNextClick = false; }, 120);
+      postCompanion({ type: "refreshProximity" });
     }
     dragState = null;
   };
@@ -98,6 +101,21 @@
     }
     postCompanion({ type: "dockBack" });
   });
+
+  if (hoverPill) {
+    hoverPill.addEventListener("click", () => postCompanion({ type: "dockBack" }));
+  }
+
+  if (resetCornerBtn) {
+    resetCornerBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      isHovering = false;
+      isNear = false;
+      stage.classList.remove("is-hovering");
+      applyMood();
+      postCompanion({ type: "resetCorner" });
+    });
+  }
 
   window.CompanionHost = {
     sync(payload) {
@@ -123,7 +141,8 @@
     setProximity(near, hovering) {
       isNear = Boolean(near);
       if (hovering !== undefined) {
-        stage.classList.toggle("is-hovering", Boolean(hovering));
+        isHovering = Boolean(hovering);
+        stage.classList.toggle("is-hovering", isHovering);
       }
       applyMood();
     }

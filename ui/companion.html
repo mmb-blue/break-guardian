@@ -10,7 +10,15 @@
 </head>
 <body>
   <div class="stage">
-    <div id="hover-pill" class="hover-pill">Zzz · dock back</div>
+    <div class="hover-bar">
+      <button id="hover-pill" class="hover-pill" type="button" data-i18n-title="companionDockTitle" title="Dock bunny back into notch">Zzz · dock back</button>
+      <button id="reset-corner-btn" class="corner-reset-btn" type="button" data-i18n-title="companionResetTitle" data-i18n-aria="companionResetAria" title="Reset to bottom-right" aria-label="Reset to bottom-right corner">
+        <svg class="corner-ico" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.5" />
+          <circle cx="8" cy="8" r="2.4" fill="currentColor" />
+        </svg>
+      </button>
+    </div>
     <button id="dock-btn" class="bunny-btn" type="button" data-i18n-title="companionBtnTitle" title="Click to dock bunny back (or drag to move)">
       <div id="bunny-slot"></div>
     </button>

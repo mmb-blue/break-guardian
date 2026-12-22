@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.5.3 — 2026-12-22
+
+### Fixed & Added
+- **Fixed detached bunny stuck in alert/listening pose:** `CompanionHost.setProximity(near, hovering)` now syncs `isHovering` cleanly and forces a proximity refresh right after dragging ends, so moving the bunny across the screen never locks its ears in the raised alert pose.
+- **Snap-to-corner button (`◉`):** Added a concentric-circle button next to the companion hover pill (`dock back`) to snap a dragged desktop bunny back to its default bottom-right corner in one click.
+
 ## v2.5.2 — 2026-12-22
 
 ### Improved

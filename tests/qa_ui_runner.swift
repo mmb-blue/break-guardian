@@ -325,8 +325,8 @@ final class QARunner: NSObject, WKNavigationDelegate {
 
         // Test 6: Companion window stays strictly in current hostMood (never switches to sleep during focus), perks ears on hover, and has zero ambientFloat
         loaded = false
-        window.setFrame(NSRect(x: 0, y: 0, width: 122, height: 132), display: true)
-        webView.frame = NSRect(x: 0, y: 0, width: 122, height: 132)
+        window.setFrame(NSRect(x: 0, y: 0, width: 144, height: 132), display: true)
+        webView.frame = NSRect(x: 0, y: 0, width: 144, height: 132)
         webView.loadFileURL(uiDir.appendingPathComponent("companion.html"), allowingReadAccessTo: uiDir)
         assert(waitUntil(5.0) { self.loaded }, "companion.html did not finish loading")
         _ = eval("window.CompanionHost.sync({ mood: 'focus', timer: '24:19' });")
@@ -342,7 +342,20 @@ final class QARunner: NSObject, WKNavigationDelegate {
         let compLeaveMood = eval("document.querySelector('#bunny-slot .bunny-sprite')?.getAttribute('data-mood')") as? String
         assert(compLeaveMood == "focus", "Companion must return to focus after hover leave, got \(compLeaveMood ?? "nil")")
 
+        // Verify setProximity(false, false) clears stuck mouseenter isHovering even without mouseleave
+        _ = eval("document.querySelector('.stage').dispatchEvent(new Event('mouseenter')); window.CompanionHost.setProximity(false, false);")
+        let compUnstuckMood = eval("document.querySelector('#bunny-slot .bunny-sprite')?.getAttribute('data-mood')") as? String
+        assert(compUnstuckMood == "focus", "setProximity(false, false) MUST clear stuck mouseenter hovering state, got \(compUnstuckMood ?? "nil")")
+
+        // Verify snap-to-corner concentric circle button emits resetCorner without docking back
+        recorder.clear()
+        _ = eval("document.getElementById('reset-corner-btn').click();")
+        assert(waitUntil(0.5) { self.recorder.count(of: "resetCorner") == 1 && self.recorder.count(of: "dockBack") == 0 }, "Reset corner button must emit resetCorner without dockBack")
+
         // Approach wake on detached companion (even before cursor enters window)
+        _ = eval("window.CompanionHost.setProximity(true, true);")
+        _ = waitUntil(0.2) { false }
+        snapshot("qa_5b_companion_hover.png")
         _ = eval("window.CompanionHost.setProximity(true, false);")
         let compApproachMood = eval("document.querySelector('#bunny-slot .bunny-sprite')?.getAttribute('data-mood')") as? String
         let compApproachHoverClass = eval("document.querySelector('.stage').classList.contains('is-hovering')") as? Bool ?? true
