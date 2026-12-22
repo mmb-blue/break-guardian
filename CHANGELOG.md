@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.3.1 — 2026-12-22
+
+### Added
+- **Netflix-style "Still there?" craft check-in:** After `idle_pause_seconds` (`300s`), Break Guardian displays a gentle 60-second countdown prompt (`still_there_countdown_seconds`) with **Yes, still here**, **Craft mode (this block)** (disables idle pauses for off-screen crafting/journaling until the block ends), and **Pause**.
+- **Bilingual UI & CLI setup (`EN` / `FR`):** Configurable `language` key (`en` default, `fr` supported across pill, cards, detached companion, and `--doctor`).
+- **Full macOS Edit shortcuts:** `Cmd+A`, `Cmd+C`, `Cmd+X`, `Cmd+V`, `Cmd+Z` / `Shift+Cmd+Z` enabled inside notch inputs.
+- **Universal `.app` release packaging (`scripts/package_app.sh`):** Packages a ready-to-run Universal (`arm64` + `x86_64`) `BreakGuardian.app` bundle for GitHub Releases.
+
+### Improved
+- **Pause & check-in chimes:** Upgraded the `3 min` pause chime to a calmer two-wave chime (`Glass` + `Hero` x2) on the active output and added a soft check-in chime when *"Still there?"* appears.
+
 ## v2.3.0 — 2026-12-22
 
 ### Added

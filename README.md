@@ -40,27 +40,31 @@ Traditional Pomodoro apps fight hyperfocus with hard screen locks and jarring al
 
 ## 🚀 Quick Start (macOS 13+)
 
-### 1. Build
+### Option 1 — Download the `.dmg` Installer (No Xcode Required)
+1. Download **`BreakGuardian-macOS-universal.dmg`** from the [**Latest Release**](https://github.com/mmb-blue/break-guardian/releases/latest) (Universal binary for Apple Silicon & Intel Macs).
+2. Open the `.dmg` and drag **`BreakGuardian.app`** into **`Applications`**.
+3. **First launch (unsigned indie app):** Right-click `BreakGuardian.app` → **Open** (or allow it in *System Settings → Privacy & Security*), or clear the browser quarantine flag in Terminal:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/BreakGuardian.app
+   open /Applications/BreakGuardian.app
+   ```
+4. *(Optional, 30s)* Customize language (`EN`/`FR`), music player (`Spotify`, `ytm-rs`, `Apple Music`), or Obsidian/Markdown/JSONL logs:
+   ```bash
+   /Applications/BreakGuardian.app/Contents/MacOS/BreakGuardian --setup
+   ```
+
+### Option 2 — Build from Source
 ```bash
 git clone https://github.com/mmb-blue/break-guardian.git
 cd break-guardian
 swift build -c release
 ```
 
-### 2. Configure Music & Logs (30 seconds)
-Run the interactive setup wizard to choose your language (`English` / `Français`), connect your music app (`Apple Music`, `Spotify`, `ytm-rs`, custom bundle ID, or none), and pick where your daily session logs go (`Obsidian`, `Markdown`, `JSONL`, or `events.log` only):
+Run the interactive setup wizard (`EN`/`FR`, music app, daily log target) and health check:
 
 ```bash
 .build/release/BreakGuardian --setup
-```
-
-Verify everything is wired properly:
-```bash
 .build/release/BreakGuardian --doctor
-```
-
-### 3. Launch (or Run at Login)
-```bash
 .build/release/BreakGuardian
 ```
 

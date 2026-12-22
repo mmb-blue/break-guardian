@@ -22,6 +22,7 @@ let package = Package(
                 ".gitignore",
                 ".github",
                 "docs",
+                "scripts",
                 "tests"
             ],
             sources: ["macos"],
