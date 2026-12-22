@@ -24,6 +24,8 @@
   const panelLunch = document.getElementById("panel-lunch");
 
   const presetBtns = Array.from(document.querySelectorAll(".preset-btn"));
+  const workModeRow = document.getElementById("work-mode-row");
+  const workModeBtns = Array.from(document.querySelectorAll(".work-mode-btn"));
   const customMinutesRow = document.getElementById("custom-minutes-row");
   const customMinutesInput = document.getElementById("custom-minutes-input");
   const intentInput = document.getElementById("intent-input");
@@ -79,6 +81,7 @@
     language: "en",
     phase: "sleep", // sleep | focus | stretch | overtime | interstitial | pause | away | lunch
     idleChoiceMode: "focus", // focus | pause
+    workMode: "screen", // screen | offline
     expanded: false,
     hovering: false,
     companionOut: false,
@@ -223,9 +226,14 @@
 
   function resetIdleToFocusMode() {
     state.idleChoiceMode = "focus";
+    state.workMode = "screen";
     presetBtns.forEach((b) => {
       b.classList.toggle("is-selected", b.getAttribute("data-minutes") === "50");
     });
+    workModeBtns.forEach((b) => {
+      b.classList.toggle("is-selected", b.getAttribute("data-work-mode") === "screen");
+    });
+    if (workModeRow) workModeRow.classList.remove("is-hidden");
     state.selectedMinutes = 50;
     state.isCustomMode = false;
     customMinutesRow.classList.add("is-hidden");
@@ -321,6 +329,9 @@
     // Header copy (real product info only, zero emojis)
     if (state.phase === "sleep") {
       applyIdleModeCopy();
+      if (workModeRow) {
+        workModeRow.classList.toggle("is-hidden", state.idleChoiceMode === "pause");
+      }
       cardStateBadge.textContent = state.idleChoiceMode === "pause" ? tr("badgeSleepPause") : tr("badgeSleep");
       cardSubtitle.textContent = tr("subSleep");
     } else if (inActiveBlock && state.stillThereActive) {
@@ -423,7 +434,7 @@
     state.pendingLunchFromFocus = false;
     state.pinnedByRecovery = false;
     clearStillThereState();
-    state.craftModeForBlock = false;
+    state.craftModeForBlock = state.workMode === "offline";
     state.happyUntil = 0;
     state.phase = "focus";
     state.expanded = false;
@@ -437,7 +448,8 @@
       type: "startBlock",
       minutes: mins,
       intent,
-      musicEnabled: state.musicEnabled
+      musicEnabled: state.musicEnabled,
+      craftMode: state.craftModeForBlock
     });
     render();
   }
@@ -640,6 +652,17 @@
       state.musicEnabled = musicToggle.checked;
       sendToHost({ type: "setMusicPref", enabled: state.musicEnabled });
     }
+  });
+
+  workModeBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.getAttribute("data-work-mode") === "offline" ? "offline" : "screen";
+      state.workMode = mode;
+      workModeBtns.forEach((b) => {
+        b.classList.toggle("is-selected", b.getAttribute("data-work-mode") === mode);
+      });
+      render();
+    });
   });
 
   document.getElementById("btn-open-music").addEventListener("click", () => sendToHost({ type: "openMusicApp" }));

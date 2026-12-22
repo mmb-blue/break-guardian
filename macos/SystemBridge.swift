@@ -347,11 +347,38 @@ final class SystemBridge {
     }
 
     func playGentlePauseChime() {
-        playGentleChime(doubleSalve: true)
+        pauseMusicForChimeAndRing(doubleSalve: true, onPausedResult: nil)
     }
 
-    func playStillThereChime() {
-        playGentleChime(doubleSalve: false)
+    func playStillThereChime(onMusicPaused: ((Bool) -> Void)? = nil) {
+        pauseMusicForChimeAndRing(doubleSalve: true, onPausedResult: onMusicPaused)
+    }
+
+    func resumeMusicAfterChimeIfNeeded(_ shouldResume: Bool) {
+        guard shouldResume else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.sendMediaCommand(0) // kMRPlay
+        }
+    }
+
+    private func pauseMusicForChimeAndRing(doubleSalve: Bool, onPausedResult: ((Bool) -> Void)?) {
+        guard !isMicrophoneInUse() else {
+            DispatchQueue.main.async { onPausedResult?(false) }
+            return
+        }
+        checkIsMediaPlaying { [weak self] playing in
+            guard let self = self else { return }
+            if playing {
+                self.sendMediaCommand(1) // kMRPause so chime rings cleanly in silence
+                onPausedResult?(true)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) { [weak self] in
+                    self?.playGentleChime(doubleSalve: doubleSalve)
+                }
+            } else {
+                onPausedResult?(false)
+                self.playGentleChime(doubleSalve: doubleSalve)
+            }
+        }
     }
 
     private func playGentleChime(doubleSalve: Bool) {

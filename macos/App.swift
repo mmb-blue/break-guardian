@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installEditMenu()
 
         let config = GuardianConfig.load()
+        let isFirstLaunch = !FileManager.default.fileExists(atPath: GuardianConfig.expand(config.eventLogFile).path)
         let logger = EventLogger(logPath: config.eventLogFile, jsonlPath: config.eventJsonlFile)
         let bridge = SystemBridge(config: config, logger: logger)
         let island = IslandWindowController(config: config, bridge: bridge, logger: logger)
@@ -16,7 +17,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let tz = TimeZone.autoupdatingCurrent.identifier
         let musicDesc = config.musicAppName.isEmpty ? "none" : config.musicAppName
         logger.log(source: .system, event: "APP_START", mode: "sleep", details: "lang=\(config.language) | tz=\(tz) | music=\(musicDesc) | daily_log=\(config.dailyLogFormat)")
-        island.show()
+        island.show(expandOnFirstOpen: isFirstLaunch)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        controller?.openCardFromHost()
+        return true
     }
 
     private func installEditMenu() {

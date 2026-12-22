@@ -40,20 +40,31 @@ Traditional Pomodoro apps fight hyperfocus with hard screen locks and jarring al
 
 ## 🚀 Quick Start (macOS 13+)
 
-### Option 1 — Download the `.dmg` Installer (No Xcode Required)
-1. Download **`BreakGuardian-macOS-universal.dmg`** from the [**Latest Release**](https://github.com/mmb-blue/break-guardian/releases/latest) (Universal binary for Apple Silicon & Intel Macs).
-2. Open the `.dmg` and drag **`BreakGuardian.app`** into **`Applications`**.
-3. **First launch (unsigned indie app):** Right-click `BreakGuardian.app` → **Open** (or allow it in *System Settings → Privacy & Security*), or clear the browser quarantine flag in Terminal:
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/BreakGuardian.app
-   open /Applications/BreakGuardian.app
-   ```
-4. *(Optional, 30s)* Customize language (`EN`/`FR`), music player (`Spotify`, `ytm-rs`, `Apple Music`), or Obsidian/Markdown/JSONL logs:
-   ```bash
-   /Applications/BreakGuardian.app/Contents/MacOS/BreakGuardian --setup
-   ```
+### Option 1 — Quick Terminal Install (No Gatekeeper Warning, Recommended)
+Files downloaded from a browser get tagged by macOS Gatekeeper until an indie app pays Apple's $99/yr notarization fee. Installing via `curl` + `ditto` avoids browser quarantine completely:
 
-### Option 2 — Build from Source
+```bash
+curl -fsSL https://github.com/mmb-blue/break-guardian/releases/latest/download/BreakGuardian-macOS-universal.zip -o /tmp/BreakGuardian.zip \
+  && ditto -x -k /tmp/BreakGuardian.zip /Applications \
+  && rm -f /tmp/BreakGuardian.zip \
+  && open /Applications/BreakGuardian.app
+```
+
+### Option 2 — Download the `.dmg` Installer
+1. Download **`BreakGuardian-macOS-universal.dmg`** from the [**Latest Release**](https://github.com/mmb-blue/break-guardian/releases/latest) (Universal binary for Apple Silicon & Intel Macs).
+2. Open the `.dmg` and **drag `BreakGuardian.app` into `Applications` first** *(do not launch from inside the read-only `.dmg` or Privacy & Security will fail to authorize it)*.
+3. **If macOS shows "Apple could not verify BreakGuardian.app" / "Move to Trash":** Click **Done** (not Move to Trash), then either clear browser quarantine once:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/BreakGuardian.app && open /Applications/BreakGuardian.app
+   ```
+   *(Or go to System Settings → Privacy & Security → **Open Anyway** after copying to `/Applications`.)*
+
+*(Optional, 30s)* Customize language (`EN`/`FR`), music player (`Spotify`, `ytm-rs`, `Apple Music`), or Obsidian/Markdown/JSONL logs:
+```bash
+/Applications/BreakGuardian.app/Contents/MacOS/BreakGuardian --setup
+```
+
+### Option 3 — Build from Source
 ```bash
 git clone https://github.com/mmb-blue/break-guardian.git
 cd break-guardian

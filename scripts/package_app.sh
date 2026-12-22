@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-2.3.1}"
+VERSION="${1:-2.3.2}"
 CLEAN_VERSION="${VERSION#v}"
 BUILD_NUMBER="${CLEAN_VERSION//./}"
 if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
@@ -157,6 +157,25 @@ echo "5/6 Creating universal macOS .dmg installer..."
 DMG_STAGE="$(mktemp -d /tmp/bg_dmg.XXXXXX)"
 cp -R "$APP_DIR" "$DMG_STAGE/"
 ln -s /Applications "$DMG_STAGE/Applications"
+cat > "$DMG_STAGE/If macOS blocks app - READ ME.txt" <<'TXT'
+Break Guardian — First Launch Guide (Unsigned Indie App)
+======================================================
+
+1. FIRST drag BreakGuardian.app onto the Applications shortcut
+   (never open it directly from inside this read-only disk image).
+
+2. Because this open-source app is not notarized with a paid Apple
+   Developer ID ($99/yr), macOS Gatekeeper may show "Apple could
+   not verify BreakGuardian.app" / "Move to Trash".
+
+   Do NOT move it to Trash. Click "Done", then open Terminal and run:
+
+   xattr -dr com.apple.quarantine /Applications/BreakGuardian.app && open /Applications/BreakGuardian.app
+
+3. Optional (configure FR/EN, Spotify/ytm-rs, Obsidian/Markdown logs):
+
+   /Applications/BreakGuardian.app/Contents/MacOS/BreakGuardian --setup
+TXT
 hdiutil create -volname "Break Guardian" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null
 rm -rf "$DMG_STAGE"
 hdiutil verify "$DMG_PATH" >/dev/null

@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.3.2 — 2026-12-22
+
+### Added
+- **At Mac vs. Off-screen (Craft) selector on block start:** Choose **`At Mac` / `Sur ordi`** (idle check active) or **`Off-screen (Craft)` / `Hors ordi (Craft)`** before starting a focus block so sketching, journaling, or reading never gets interrupted by idle prompts.
+- **Auto-open welcome card on first launch & icon reopen:** Brand-new users (`no events.log yet`) or clicking `BreakGuardian.app` while running immediately drop down the notch card instead of hiding silently in the notch pill.
+- **In-DMG Gatekeeper instructions & zero-quarantine 1-line install:** Added `If macOS blocks app - READ ME.txt` inside `.dmg` and a clean `curl` + `ditto` quick-install in `README.md`.
+
+### Fixed
+- **Pause music before ringing chimes:** Both `PAUSE_3M_CHIME` and `STILL_THERE_PROMPT` now pause active playback (`kMRPause`) and wait `0.3s` before playing the two-wave chime (`Glass` + `Hero` x2) so music never drowns out the alert; answering **"Yes, still here"** or **"Switch to Off-screen"** resumes music automatically (`kMRPlay`).
+
 ## v2.3.1 — 2026-12-22
 
 ### Added

@@ -89,6 +89,8 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     private var stillThereStartedAt: Date?
     private var stillThereIdleAtPrompt: Int = 0
     private var craftModeForBlock: Bool = false
+    private var musicPausedForStillThere: Bool = false
+    private var expandOnNextLoad: Bool = false
     private var idleWatchResetAt: Date = .distantPast
     private var lastMicInUse: Bool = false
     private var lunchPromptLoggedForDay: String = ""
@@ -190,10 +192,17 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         }
     }
 
-    func show() {
+    func show(expandOnFirstOpen: Bool = false) {
+        expandOnNextLoad = expandOnFirstOpen
         panel.orderFrontRegardless()
         startBackgroundMonitor()
         startProximityWatch()
+    }
+
+    func openCardFromHost() {
+        DispatchQueue.main.async { [weak self] in
+            self?.webView.evaluateJavaScript("window.BreakGuardianHost && window.BreakGuardianHost.openFromHost();", completionHandler: nil)
+        }
     }
 
     private func setupClickOutsideMonitors() {
@@ -319,6 +328,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         stillThereActive = false
         stillThereStartedAt = nil
         stillThereIdleAtPrompt = 0
+        musicPausedForStillThere = false
         if clearCraftMode {
             craftModeForBlock = false
         }
@@ -331,6 +341,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         stillThereActive = false
         stillThereStartedAt = nil
         stillThereIdleAtPrompt = 0
+        musicPausedForStillThere = false
         activePhase = "away"
         bridge.stopMusicAndRestoreVolumeForBreak(musicWasEnabled: true)
         logger.log(
@@ -443,6 +454,10 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             targetMinutes: activeTargetMinutes,
             drinksCount: bridge.currentWaterCount()
         )
+        if expandOnNextLoad {
+            expandOnNextLoad = false
+            openCardFromHost()
+        }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -462,7 +477,9 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
 
             if isFocusPhase {
                 if inMeeting && self.stillThereActive {
+                    let shouldResume = self.musicPausedForStillThere
                     self.resetIdleTracking(clearCraftMode: false)
+                    self.bridge.resumeMusicAfterChimeIfNeeded(shouldResume)
                     self.logger.log(source: .auto, event: "STILL_THERE_AUTO_MIC", mode: self.activePhase, details: "mic_active_cancelled_prompt")
                     DispatchQueue.main.async {
                         self.webView.callAsyncJavaScript(
@@ -495,7 +512,13 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                             mode: self.activePhase,
                             details: "idle=\(self.stillThereIdleAtPrompt)s | countdown=\(countdown)s"
                         )
-                        self.bridge.playStillThereChime()
+                        self.bridge.playStillThereChime { [weak self] wasPlaying in
+                            guard let self = self, self.stillThereActive else { return }
+                            self.musicPausedForStillThere = wasPlaying
+                            if wasPlaying {
+                                self.pushHostState(triggerLunch: false)
+                            }
+                        }
                         DispatchQueue.main.async {
                             self.webView.callAsyncJavaScript(
                                 "window.BreakGuardianHost && window.BreakGuardianHost.enterStillThereCheckin(idle, countdown);",
@@ -612,17 +635,19 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             let mins = min(1440, max(1, body["minutes"] as? Int ?? 50))
             let intent = String((body["intent"] as? String ?? "").prefix(240))
             let music = body["musicEnabled"] as? Bool ?? false
+            let craftMode = body["craftMode"] as? Bool ?? false
             activeTargetMinutes = mins
             activeIntent = intent
             activePhase = "focus"
             awayTriggeredForBlock = false
             resetIdleTracking(clearCraftMode: true)
+            craftModeForBlock = craftMode
             let intentDesc = intent.trimmingCharacters(in: .whitespacesAndNewlines)
             logger.log(
                 source: .user,
                 event: "START_FOCUS",
                 mode: "focus",
-                details: "target=\(mins)m | music=\(music ? "on" : "off")" + (intentDesc.isEmpty ? "" : " | intent=\"\(intentDesc)\"")
+                details: "target=\(mins)m | music=\(music ? "on" : "off") | craft=\(craftMode ? "on" : "off")" + (intentDesc.isEmpty ? "" : " | intent=\"\(intentDesc)\"")
             )
             bridge.startMusicIfEnabled(music)
             bridge.updateLiveStatus(
@@ -679,12 +704,17 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
 
         case "stillThereContinue":
             let remaining = max(0, body["remaining"] as? Int ?? 0)
+            let shouldResume = musicPausedForStillThere
             resetIdleTracking(clearCraftMode: false)
+            bridge.resumeMusicAfterChimeIfNeeded(shouldResume)
             logger.log(source: .user, event: "STILL_THERE_OK", mode: activePhase, details: "action=continue | countdown_left=\(remaining)s")
+            pushHostState(triggerLunch: false)
 
         case "stillThereCraftMode":
+            let shouldResume = musicPausedForStillThere
             resetIdleTracking(clearCraftMode: false)
             craftModeForBlock = true
+            bridge.resumeMusicAfterChimeIfNeeded(shouldResume)
             logger.log(source: .user, event: "CRAFT_MODE_ON", mode: activePhase, details: "idle_check=off_for_block")
             pushHostState(triggerLunch: false)
 

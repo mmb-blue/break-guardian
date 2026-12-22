@@ -594,11 +594,11 @@ test("Netflix Still There check-in supports continue, craft mode, and countdown 
   assert.equal(getEl("still-there-box").classList.contains("is-hidden"), true);
   assert.equal(getEl("island-root").classList.contains("is-expanded"), false);
 
-  // Trigger again and enable Craft Mode (this block)
+  // Trigger again and switch to Off-screen (Craft Mode)
   ctx.BreakGuardianHost.enterStillThereCheckin(300, 60);
   getEl("btn-still-there-craft").click();
   assert.equal(posted.some((m) => m.type === "stillThereCraftMode"), true);
-  assert.equal(getEl("card-state-badge").textContent, "Focus · Mode craft");
+  assert.equal(getEl("card-state-badge").textContent, "Focus · Hors ordi");
 
   // Countdown expiry emits stillThereExpired strictly ONCE
   ctx.BreakGuardianHost.enterStillThereCheckin(300, 15);
@@ -607,4 +607,56 @@ test("Netflix Still There check-in supports continue, craft mode, and countdown 
   tick1s();
   tick1s();
   assert.equal(posted.filter((m) => m.type === "stillThereExpired").length, 1);
+});
+
+test("Pre-block At Mac vs Off-screen (Craft) toggle sends craftMode flag on startBlock", () => {
+  const posted = [];
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, createFakeElement(id));
+    return elements.get(id);
+  };
+  const modeScreen = createFakeElement("btn-mode-screen");
+  modeScreen.setAttribute("data-work-mode", "screen");
+  const modeOffline = createFakeElement("btn-mode-offline");
+  modeOffline.setAttribute("data-work-mode", "offline");
+  const pillSprite = createFakeElement("pill-bunny-sprite");
+  let createdCount = 0;
+
+  const ctx = vm.createContext({
+    window: { webkit: { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } } },
+    document: {
+      activeElement: null,
+      documentElement: { lang: "en" },
+      body: createFakeElement("body"),
+      createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
+      getElementById: getEl,
+      querySelectorAll(sel) {
+        if (sel === ".work-mode-btn") return [modeScreen, modeOffline];
+        return [];
+      }
+    },
+    Date,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    Math, parseInt, Number, Boolean, String, Array, Object
+  });
+  ctx.window = ctx;
+  ctx.window.webkit = { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } };
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx);
+  ctx.BreakGuardianHost.applyHostState({ language: "fr" });
+
+  // Select Off-screen (Craft) before starting focus block
+  modeOffline.click();
+  getEl("btn-start").click();
+  const startMsg = posted.find((m) => m.type === "startBlock");
+  assert.ok(startMsg);
+  assert.equal(startMsg.craftMode, true);
+  assert.equal(getEl("card-state-badge").textContent, "Focus · Hors ordi");
 });
