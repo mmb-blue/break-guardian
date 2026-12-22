@@ -732,10 +732,10 @@ test("First-launch setup wizard, bottom-right gear settings, single-screen hidin
     needsSetup: true
   });
 
-  // Single screen MUST hide switch-screen button & footer label; setup wizard opens automatically
+  // Single screen MUST hide switch-screen button; setup wizard opens automatically (update row hidden during initial setup)
   assert.equal(getEl("btn-switch-screen").classList.contains("is-hidden"), true);
-  assert.equal(getEl("footer-status-meta").classList.contains("is-hidden"), true);
   assert.equal(getEl("panel-settings").classList.contains("is-hidden"), false);
+  assert.equal(getEl("settings-update-row").classList.contains("is-hidden"), true);
   assert.equal(getEl("card-state-badge").textContent, "Welcome");
   assert.equal(getEl("idle-music-row").classList.contains("is-hidden"), true);
 
@@ -755,11 +755,12 @@ test("First-launch setup wizard, bottom-right gear settings, single-screen hidin
     language: "en",
     hasMusicApp: false,
     screenCount: 2,
+    screenIndex: 2,
     screenLabel: "Display 2"
   });
   assert.equal(getEl("card-state-badge").textContent, "Bienvenue");
   assert.equal(getEl("btn-switch-screen").classList.contains("is-hidden"), false);
-  assert.equal(getEl("footer-status-meta").classList.contains("is-hidden"), false);
+  assert.equal(getEl("screen-count-chip").textContent, "2/2");
 
   ctx.BreakGuardianHost.applyPickedLogsDir("/Users/test/FocusLogs");
   getEl("btn-settings-save").click();
@@ -774,14 +775,48 @@ test("First-launch setup wizard, bottom-right gear settings, single-screen hidin
   assert.equal(getEl("panel-settings").classList.contains("is-hidden"), true);
   assert.equal(getEl("idle-music-row").classList.contains("is-hidden"), false);
 
-  // Open settings mid-focus via footer gear, preview EN, then Cancel -> restores FR & preserves active focus!
+  // Open settings mid-focus via footer gear:
+  // 1) Stays persistent on click-outside/collapse() and hover-out
+  // 2) Save button is dimmed/disabled when no changes exist, enables on edit, re-dims if reverted!
   getEl("btn-start").click();
   getEl("btn-settings").click();
   assert.equal(getEl("panel-settings").classList.contains("is-hidden"), false);
+  assert.equal(getEl("btn-settings-save").disabled, true);
+  assert.equal(getEl("btn-settings-save").classList.contains("is-disabled"), true);
+
+  ctx.BreakGuardianHost.collapseIfNotTyping();
+  ctx.BreakGuardianHost.collapse();
+  assert.equal(getEl("island-root").classList.contains("is-expanded"), true);
+  assert.equal(getEl("panel-settings").classList.contains("is-hidden"), false);
+
   getEl("set-lang-en").click();
   assert.equal(getEl("card-state-badge").textContent, "Settings");
+  assert.equal(getEl("btn-settings-save").disabled, false);
+  assert.equal(getEl("btn-settings-save").classList.contains("is-disabled"), false);
+
+  getEl("set-lang-fr").click();
+  assert.equal(getEl("btn-settings-save").disabled, true);
+
+  getEl("set-lang-en").click();
   getEl("btn-settings-cancel").click();
   assert.equal(getEl("panel-settings").classList.contains("is-hidden"), true);
   assert.equal(getEl("panel-active").classList.contains("is-hidden"), false);
   assert.equal(getEl("card-state-badge").textContent, "Focus actif");
+
+  // Update available status shows gear dot and switches update button to Install v2.5.1
+  ctx.BreakGuardianHost.applyHostState({
+    updateStatus: {
+      currentVersion: "2.5.0",
+      latestVersion: "2.5.1",
+      updateAvailable: true,
+      state: "available",
+      message: ""
+    }
+  });
+  assert.equal(getEl("gear-update-dot").classList.contains("is-hidden"), false);
+  getEl("btn-settings").click();
+  assert.equal(getEl("settings-update-row").classList.contains("is-hidden"), false);
+  assert.equal(getEl("btn-update-action").textContent, "Installer v2.5.1");
+  getEl("btn-update-action").click();
+  assert.equal(posted.some((m) => m.type === "installUpdate"), true);
 });

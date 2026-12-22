@@ -392,27 +392,37 @@ final class QARunner: NSObject, WKNavigationDelegate {
             webView.frame = NSRect(x: 0, y: 0, width: w, height: h)
         }
         _ = waitUntil(0.15) { false }
-        let singleScreenHidden = eval("document.getElementById('btn-switch-screen').classList.contains('is-hidden') && document.getElementById('footer-status-meta').classList.contains('is-hidden')") as? Bool ?? false
-        assert(singleScreenHidden, "Single screen (screenCount=1) MUST hide screen switch icon and footer label")
+        let singleScreenHidden = eval("document.getElementById('btn-switch-screen').classList.contains('is-hidden')") as? Bool ?? false
+        assert(singleScreenHidden, "Single screen (screenCount=1) MUST hide screen switch icon")
         let setupOverflow = eval("document.getElementById('card-view').scrollWidth > document.getElementById('card-view').clientWidth") as? Bool ?? true
         assert(!setupOverflow, "Setup wizard must NOT horizontally overflow 360px card")
         snapshot("qa_13_setup_wizard.png")
 
         // Switch to 2 screens & save wizard -> multi-screen icon appears, gear opens Settings cleanly
         _ = eval("""
-            window.BreakGuardianHost.applyHostState({ screenCount: 2, screenLabel: 'Display 2' });
+            window.BreakGuardianHost.applyHostState({
+              screenCount: 2,
+              screenIndex: 2,
+              screenLabel: 'Display 2',
+              updateStatus: { currentVersion: '2.5.0', latestVersion: '2.5.1', updateAvailable: true, state: 'available', message: '' }
+            });
             document.getElementById('set-lang-fr').click();
             document.getElementById('set-music-select').value = 'com.spotify.client';
             document.getElementById('set-music-select').dispatchEvent(new Event('change'));
             document.getElementById('btn-settings-save').click();
         """)
         _ = waitUntil(0.2) { false }
-        let multiScreenShown = eval("!document.getElementById('btn-switch-screen').classList.contains('is-hidden')") as? Bool ?? false
-        assert(multiScreenShown, "Multi-screen (screenCount=2) MUST reveal screen switch icon")
+        let multiScreenShown = eval("!document.getElementById('btn-switch-screen').classList.contains('is-hidden') && document.getElementById('screen-count-chip').textContent === '2/2'") as? Bool ?? false
+        assert(multiScreenShown, "Multi-screen (screenCount=2) MUST reveal screen switch icon and 2/2 chip")
         assert(recorder.last(of: "saveSettings")?["musicAppBundleId"] as? String == "com.spotify.client", "saveSettings must include chosen Spotify bundleId")
 
         _ = eval("document.getElementById('btn-settings').click();")
         _ = waitUntil(0.2) { false }
+        let saveInitiallyDisabled = eval("document.getElementById('btn-settings-save').disabled === true") as? Bool ?? false
+        assert(saveInitiallyDisabled, "Save button in Settings must be disabled/dimmed until a setting changes")
+        _ = eval("window.BreakGuardianHost.collapse(); window.BreakGuardianHost.collapseIfNotTyping();")
+        let settingsStayOpen = eval("document.getElementById('island-root').classList.contains('is-expanded') && !document.getElementById('panel-settings').classList.contains('is-hidden')") as? Bool ?? false
+        assert(settingsStayOpen, "Settings panel must stay persistently open on outside-click/hover-out until Cancel or Save")
         if let r = recorder.last(of: "resize"),
            let w = (r["width"] as? NSNumber)?.doubleValue,
            let h = (r["height"] as? NSNumber)?.doubleValue {

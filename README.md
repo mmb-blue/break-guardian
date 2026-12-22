@@ -40,14 +40,16 @@ Traditional Pomodoro apps fight hyperfocus with hard screen locks and jarring al
 
 ## 🚀 Quick Start (macOS 13+)
 
-### Option 1 — Quick Terminal Install (No Gatekeeper Warning, Recommended)
-Files downloaded from a browser get tagged by macOS Gatekeeper until an indie app pays Apple's $99/yr notarization fee. Installing via `curl` + `ditto` avoids browser quarantine completely:
+### Option 1 — Quick Terminal Install (No Gatekeeper Warning + In-App Auto-Updates, Recommended)
+Files downloaded from a browser get tagged by macOS Gatekeeper until an indie app pays Apple's $99/yr notarization fee. Installing via `curl` into `~/Applications` avoids browser quarantine completely **and** lets future updates run in 1 click directly from inside **⚙️ Settings**:
 
 ```bash
-curl -fsSL https://github.com/mmb-blue/break-guardian/releases/latest/download/BreakGuardian-macOS-universal.zip -o /tmp/BreakGuardian.zip \
-  && ditto -x -k /tmp/BreakGuardian.zip /Applications \
+mkdir -p ~/Applications \
+  && curl -fsSL https://github.com/mmb-blue/break-guardian/releases/latest/download/BreakGuardian-macOS-universal.zip -o /tmp/BreakGuardian.zip \
+  && rm -rf ~/Applications/BreakGuardian.app \
+  && ditto -x -k /tmp/BreakGuardian.zip ~/Applications \
   && rm -f /tmp/BreakGuardian.zip \
-  && open /Applications/BreakGuardian.app
+  && open ~/Applications/BreakGuardian.app
 ```
 
 ### Option 2 — Download the `.dmg` Installer

@@ -406,6 +406,18 @@ body.browser-preview {
   color: var(--text-main);
 }
 
+.screen-switch-btn {
+  width: auto;
+  padding: 0 7px;
+  gap: 4px;
+}
+
+.screen-chip {
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .panel-section {
   display: flex;
   flex-direction: column;
@@ -584,6 +596,14 @@ body.browser-preview {
 
 .primary-btn:hover { filter: brightness(1.04); }
 .primary-btn:active { transform: scale(0.985); }
+
+.primary-btn:disabled,
+.primary-btn.is-disabled {
+  opacity: 0.42;
+  filter: saturate(0.45);
+  cursor: default;
+  pointer-events: none;
+}
 
 .primary-btn.primary-warm {
   background: linear-gradient(110deg, #ffe0c8 0%, #fbcfe8 52%, #ddd6fe 100%);
@@ -797,21 +817,21 @@ body.browser-preview {
   font-variant-numeric: tabular-nums;
 }
 
-.footer-right {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.footer-meta {
-  font-size: 10.5px;
-  color: var(--text-muted);
-}
-
 .footer-gear-btn {
+  position: relative;
   width: 24px;
   height: 24px;
   border-radius: 8px;
+}
+
+.gear-update-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #6ee7b7;
 }
 
 .footer-gear-btn.is-active {
@@ -884,12 +904,24 @@ body.browser-preview {
   cursor: pointer;
 }
 
-.settings-log-meta {
+.settings-log-meta,
+.settings-update-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
   margin-top: 1px;
+}
+
+.settings-update-row {
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.ghost-btn.is-highlight {
+  border-color: rgba(110, 231, 183, 0.45);
+  background: rgba(110, 231, 183, 0.14);
+  color: #a7f3d0;
 }
 
 .settings-hint {

@@ -13,10 +13,11 @@
   const cardStateBadge = document.getElementById("card-state-badge");
   const cardSubtitle = document.getElementById("card-subtitle");
   const btnSwitchScreen = document.getElementById("btn-switch-screen");
+  const screenCountChip = document.getElementById("screen-count-chip");
   const cardWaterBtn = document.getElementById("card-water-btn");
   const cardWaterBadge = document.getElementById("card-water-badge");
-  const footerStatusMeta = document.getElementById("footer-status-meta");
   const btnSettings = document.getElementById("btn-settings");
+  const gearUpdateDot = document.getElementById("gear-update-dot");
 
   const panelIdle = document.getElementById("panel-idle");
   const panelActive = document.getElementById("panel-active");
@@ -37,6 +38,9 @@
   const setLogError = document.getElementById("set-log-error");
   const setEventLogHint = document.getElementById("set-event-log-hint");
   const btnOpenEventLog = document.getElementById("btn-open-event-log");
+  const settingsUpdateRow = document.getElementById("settings-update-row");
+  const setUpdateStatus = document.getElementById("set-update-status");
+  const btnUpdateAction = document.getElementById("btn-update-action");
   const btnSettingsCancel = document.getElementById("btn-settings-cancel");
   const btnSettingsSave = document.getElementById("btn-settings-save");
 
@@ -124,7 +128,15 @@
     inMeeting: false,
     waterCount: 0,
     screenCount: 1,
+    screenIndex: 1,
     screenLabel: "Main",
+    updateStatus: {
+      currentVersion: "2.5.0",
+      latestVersion: "2.5.0",
+      updateAvailable: false,
+      state: "idle",
+      message: ""
+    },
     lunchAvailable: false,
     lunchDoneToday: false,
     pinnedByRecovery: false,
@@ -262,6 +274,21 @@
     setMusicSelect.value = selectedBundleId || "";
   }
 
+  function hasSettingsChanges() {
+    if (state.isSetupMode) return true;
+    const curLang = state.savedLanguage || "en";
+    const curMusic = state.hasMusicApp ? (state.musicAppBundleId || "").trim() : "";
+    const curFmt = state.dailyLogFormat || "none";
+    const curDir = curFmt === "none" ? "" : (state.obsidianDailyDir || "").trim();
+
+    const draftLang = state.settingsDraft.language || "en";
+    const draftMusic = (state.settingsDraft.musicAppBundleId || "").trim();
+    const draftFmt = state.settingsDraft.dailyLogFormat || "none";
+    const draftDir = draftFmt === "none" ? "" : (state.settingsDraft.obsidianDailyDir || "").trim();
+
+    return draftLang !== curLang || draftMusic !== curMusic || draftFmt !== curFmt || draftDir !== curDir;
+  }
+
   function openSettings({ setupMode = false } = {}) {
     state.savedLanguage = state.language;
     state.settingsDraft = {
@@ -365,8 +392,10 @@
     cardBunnyBtn.setAttribute("aria-label", bunnyBtnLabel);
 
     btnSwitchScreen.classList.toggle("is-hidden", state.screenCount <= 1);
-    footerStatusMeta.classList.toggle("is-hidden", state.screenCount <= 1);
+    screenCountChip.textContent = `${state.screenIndex}/${Math.max(1, state.screenCount)}`;
+    btnSwitchScreen.setAttribute("title", `${tr("switchScreenTitle")} · ${state.screenLabel}`);
     btnSettings.classList.toggle("is-active", state.settingsOpen);
+    gearUpdateDot.classList.toggle("is-hidden", !state.updateStatus.updateAvailable);
 
     const musicLabel = `${state.musicAppName} ↗`;
     const musicTitle = tr("musicOpenTitle", { app: state.musicAppName });
@@ -440,6 +469,45 @@
       setEventLogHint.textContent = state.eventLogPath || "~/.break-guardian/events.log";
       btnSettingsCancel.textContent = state.isSetupMode ? tr("settingsSkipBtn") : tr("cancelBtn");
       btnSettingsSave.textContent = state.isSetupMode ? tr("settingsSaveStartBtn") : tr("settingsSaveBtn");
+      const canSave = hasSettingsChanges();
+      btnSettingsSave.disabled = !canSave;
+      btnSettingsSave.classList.toggle("is-disabled", !canSave);
+
+      settingsUpdateRow.classList.toggle("is-hidden", state.isSetupMode);
+      const upd = state.updateStatus || {};
+      const curVer = upd.currentVersion || "2.5.0";
+      const latVer = upd.latestVersion || curVer;
+      if (upd.state === "installing") {
+        setUpdateStatus.textContent = tr("updateAvailableText", { ver: latVer, cur: curVer });
+        btnUpdateAction.textContent = tr("updateInstallingBtn");
+        btnUpdateAction.disabled = true;
+        btnUpdateAction.classList.remove("is-highlight");
+      } else if (upd.state === "checking") {
+        setUpdateStatus.textContent = `v${curVer}`;
+        btnUpdateAction.textContent = tr("updateCheckingBtn");
+        btnUpdateAction.disabled = true;
+        btnUpdateAction.classList.remove("is-highlight");
+      } else if (upd.updateAvailable) {
+        setUpdateStatus.textContent = tr("updateAvailableText", { ver: latVer, cur: curVer });
+        btnUpdateAction.textContent = tr("updateInstallBtn", { ver: latVer });
+        btnUpdateAction.disabled = false;
+        btnUpdateAction.classList.add("is-highlight");
+      } else if (upd.state === "up_to_date") {
+        setUpdateStatus.textContent = tr("updateUpToDate", { ver: curVer });
+        btnUpdateAction.textContent = tr("updateCheckBtn");
+        btnUpdateAction.disabled = false;
+        btnUpdateAction.classList.remove("is-highlight");
+      } else if (upd.state === "error") {
+        setUpdateStatus.textContent = tr("updateErrorText", { cur: curVer });
+        btnUpdateAction.textContent = tr("updateCheckBtn");
+        btnUpdateAction.disabled = false;
+        btnUpdateAction.classList.remove("is-highlight");
+      } else {
+        setUpdateStatus.textContent = `v${curVer}`;
+        btnUpdateAction.textContent = tr("updateCheckBtn");
+        btnUpdateAction.disabled = false;
+        btnUpdateAction.classList.remove("is-highlight");
+      }
     } else if (state.phase === "sleep") {
       applyIdleModeCopy();
       if (workModeRow) {
@@ -509,7 +577,6 @@
       btnPauseMusicToggle.textContent = state.musicPlaying ? tr("musicQuickLabel") : tr("musicPlayLabel");
     }
 
-    footerStatusMeta.textContent = state.screenLabel;
     if (state.companionOut) {
       const companionMood = currentBunnyMood({ ignoreHover: true });
       sendToHost({ type: "companionSync", mood: companionMood, timer: pillText.textContent });
@@ -701,7 +768,11 @@
   if (typeof document.addEventListener === "function") {
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && state.expanded) {
-        window.BreakGuardianHost.collapse();
+        if (state.settingsOpen && !state.isSetupMode) {
+          closeSettingsDiscard();
+        } else {
+          window.BreakGuardianHost.collapse();
+        }
       }
     });
   }
@@ -739,6 +810,7 @@
     state.settingsDraft.musicAppBundleId = bid;
     const match = (state.installedMusicApps || []).find((a) => a.bundleId === bid);
     state.settingsDraft.musicAppName = match ? match.name : "";
+    render();
   });
 
   btnPickMusic.addEventListener("click", () => sendToHost({ type: "pickMusicApp" }));
@@ -751,9 +823,19 @@
 
   btnPickLogDir.addEventListener("click", () => sendToHost({ type: "pickLogsDir" }));
   btnOpenEventLog.addEventListener("click", () => sendToHost({ type: "openEventLog" }));
+  btnUpdateAction.addEventListener("click", () => {
+    const upd = state.updateStatus || {};
+    if (upd.state === "checking" || upd.state === "installing") return;
+    if (upd.updateAvailable) {
+      sendToHost({ type: "installUpdate" });
+    } else {
+      sendToHost({ type: "checkUpdates" });
+    }
+  });
   btnSettingsCancel.addEventListener("click", closeSettingsDiscard);
 
   btnSettingsSave.addEventListener("click", () => {
+    if (!hasSettingsChanges()) return;
     const fmt = state.settingsDraft.dailyLogFormat || "none";
     const dir = (state.settingsDraft.obsidianDailyDir || "").trim();
     if (fmt !== "none" && !dir) {
@@ -1140,7 +1222,11 @@
       if (typeof payload.companionOut === "boolean") state.companionOut = payload.companionOut;
       if (typeof payload.inMeeting === "boolean") state.inMeeting = payload.inMeeting;
       if (typeof payload.screenCount === "number") state.screenCount = Math.max(1, payload.screenCount);
+      if (typeof payload.screenIndex === "number") state.screenIndex = Math.max(1, payload.screenIndex);
       if (typeof payload.screenLabel === "string") state.screenLabel = payload.screenLabel;
+      if (payload.updateStatus && typeof payload.updateStatus === "object") {
+        state.updateStatus = { ...state.updateStatus, ...payload.updateStatus };
+      }
       if (typeof payload.lunchAvailable === "boolean") state.lunchAvailable = payload.lunchAvailable;
       if (typeof payload.lunchDoneToday === "boolean") state.lunchDoneToday = payload.lunchDoneToday;
       if (typeof payload.craftModeForBlock === "boolean") state.craftModeForBlock = payload.craftModeForBlock;
@@ -1227,17 +1313,10 @@
       }
     },
     collapse() {
-      if (state.stillThereActive || (state.settingsOpen && state.isSetupMode)) return;
+      if (state.stillThereActive || state.settingsOpen) return;
       if (state.expanded) {
         if (document.activeElement && document.activeElement.blur) {
           document.activeElement.blur();
-        }
-        if (state.settingsOpen) {
-          if (state.language !== state.savedLanguage) {
-            state.language = state.savedLanguage;
-            syncLanguageUI(true);
-          }
-          state.settingsOpen = false;
         }
         state.pinnedByRecovery = false;
         state.expanded = false;

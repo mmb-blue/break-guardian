@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-2.4.0}"
+VERSION="${1:-2.5.0}"
 CLEAN_VERSION="${VERSION#v}"
 BUILD_NUMBER="${CLEAN_VERSION//./}"
 if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then

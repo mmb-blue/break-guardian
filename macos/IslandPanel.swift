@@ -100,6 +100,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     private let bridge: SystemBridge
     private var config: GuardianConfig
     private let logger: EventLogger
+    private let updater = AppUpdater()
 
     private var selectedScreenIndex: Int = 0
     private var currentWidth: CGFloat = 256
@@ -225,6 +226,11 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         panel.orderFrontRegardless()
         startBackgroundMonitor()
         startProximityWatch()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+            self?.updater.checkForUpdates(silent: true) { [weak self] _ in
+                self?.pushHostState(triggerLunch: false)
+            }
+        }
     }
 
     func openCardFromHost() {
@@ -600,7 +606,9 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 "companionOut": self.companion.isVisible,
                 "inMeeting": self.bridge.isMicrophoneInUse(),
                 "screenCount": NSScreen.screens.count,
+                "screenIndex": (self.selectedScreenIndex % max(1, NSScreen.screens.count)) + 1,
                 "screenLabel": self.screenLabel(),
+                "updateStatus": self.updater.status.toPayload(),
                 "lunchAvailable": self.bridge.isLunchAvailableNow(),
                 "lunchDoneToday": self.bridge.isLunchDoneToday(),
                 "triggerLunch": triggerLunch
@@ -783,6 +791,19 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             logger.flushSync()
             if !NSWorkspace.shared.open(logURL) {
                 NSWorkspace.shared.activateFileViewerSelecting([logURL])
+            }
+
+        case "checkUpdates":
+            updater.checkForUpdates(silent: false) { [weak self] status in
+                guard let self = self else { return }
+                self.logger.log(source: .user, event: "CHECK_UPDATES", mode: self.activePhase, details: "state=\(status.state) | latest=\(status.latestVersion)")
+                self.pushHostState(triggerLunch: false)
+            }
+
+        case "installUpdate":
+            logger.log(source: .user, event: "INSTALL_UPDATE", mode: activePhase, details: "target=\(updater.status.latestVersion)")
+            updater.installAvailableUpdate { [weak self] _ in
+                self?.pushHostState(triggerLunch: false)
             }
 
         case "setMusicPref":

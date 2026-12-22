@@ -61,11 +61,12 @@
             </div>
           </div>
           <div class="card-header-actions">
-            <button id="btn-switch-screen" class="icon-btn rim-glass" type="button" data-i18n-title="switchScreenTitle" data-i18n-aria="switchScreenAria" title="Switch display (or right-click pill)" aria-label="Switch display">
+            <button id="btn-switch-screen" class="icon-btn screen-switch-btn rim-glass is-hidden" type="button" data-i18n-title="switchScreenTitle" data-i18n-aria="switchScreenAria" title="Switch display (or right-click pill)" aria-label="Switch display">
               <svg class="svg-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="2" y="2.5" width="12" height="8.5" rx="1.6" />
                 <path d="M5.5 13.5h5M8 11v2.5" />
               </svg>
+              <span id="screen-count-chip" class="screen-chip">1/2</span>
             </button>
           </div>
         </div>
@@ -253,6 +254,11 @@
             </div>
           </div>
 
+          <div id="settings-update-row" class="settings-update-row">
+            <span id="set-update-status" class="settings-hint">v2.5.0</span>
+            <button id="btn-update-action" class="ghost-btn" type="button" data-i18n="updateCheckBtn">Check updates</button>
+          </div>
+
           <div class="interstitial-actions">
             <button id="btn-settings-cancel" class="secondary-btn" type="button" data-i18n="cancelBtn">Cancel</button>
             <button id="btn-settings-save" class="primary-btn" type="button" data-i18n="settingsSaveBtn">Save</button>
@@ -268,15 +274,13 @@
             <span data-i18n="cardWaterLabel">+1 glass</span>
             <span id="card-water-badge" class="water-count-badge">0</span>
           </button>
-          <div class="footer-right">
-            <span id="footer-status-meta" class="footer-meta is-hidden">Main</span>
-            <button id="btn-settings" class="icon-btn rim-glass footer-gear-btn" type="button" data-i18n-title="settingsBtnTitle" data-i18n-aria="settingsBtnAria" title="Settings" aria-label="Settings">
-              <svg class="svg-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="8" cy="8" r="2.2" />
-                <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" />
-              </svg>
-            </button>
-          </div>
+          <button id="btn-settings" class="icon-btn rim-glass footer-gear-btn" type="button" data-i18n-title="settingsBtnTitle" data-i18n-aria="settingsBtnAria" title="Settings" aria-label="Settings">
+            <svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+            <span id="gear-update-dot" class="gear-update-dot is-hidden" aria-hidden="true"></span>
+          </button>
         </div>
       </div>
     </div>

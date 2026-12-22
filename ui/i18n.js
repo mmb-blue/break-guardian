@@ -76,6 +76,13 @@
       settingsSaveBtn: "Save",
       settingsSaveStartBtn: "Save & start",
       settingsSkipBtn: "Skip",
+      updateCheckBtn: "Check updates",
+      updateCheckingBtn: "Checking…",
+      updateInstallBtn: "Update v{ver}",
+      updateInstallingBtn: "Updating…",
+      updateUpToDate: "v{ver} · Up to date",
+      updateAvailableText: "v{ver} available (current v{cur})",
+      updateErrorText: "v{cur} · Check failed",
 
       // Dynamic pill & header states
       pillWake: "Ready?",
@@ -199,6 +206,13 @@
       settingsSaveBtn: "Enregistrer",
       settingsSaveStartBtn: "Enregistrer et démarrer",
       settingsSkipBtn: "Passer",
+      updateCheckBtn: "Mises à jour",
+      updateCheckingBtn: "Vérification…",
+      updateInstallBtn: "Installer v{ver}",
+      updateInstallingBtn: "Mise à jour…",
+      updateUpToDate: "v{ver} · À jour",
+      updateAvailableText: "v{ver} dispo (actuelle v{cur})",
+      updateErrorText: "v{cur} · Échec vérif",
 
       pillWake: "Prêt ?",
       pillSleep: "Zzz",

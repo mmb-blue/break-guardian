@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.5.0 — 2026-12-22
+
+### Added
+- **In-app 1-click updates (no re-download / no Gatekeeper drag-and-drop):** Silently checks GitHub Releases and adds an **Updates** row inside Settings (`⚙️`) that downloads, verifies the `SHA256SUMS.txt` digest via `CryptoKit`, verifies the bundle & `--doctor`, swaps the app cleanly (with automatic `~/Applications` fallback if `/Applications` blocks terminal/helper writes), and relaunches without browser quarantine.
+- **Persistent Settings & dirty-state Save guard:** The Settings panel stays open until explicitly cancelled or saved, and dims/disables **Save** whenever no setting has changed.
+
+### Changed
+- **Real cogwheel gear icon & decoupled footer:** Replaced the spoked sun-like icon with a crisp notched gear cogwheel and removed the `"Main"` / `"Display 2"` text from the bottom-right footer, moving the compact `1/2` screen badge up next to the top-right screen switcher.
+
 ## v2.4.0 — 2026-12-22
 
 ### Added
