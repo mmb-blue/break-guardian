@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import UniformTypeIdentifiers
 import WebKit
 
 enum LocalWebViewGuard {
@@ -97,7 +98,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     private let panel: IslandPanel
     private let webView: WKWebView
     private let bridge: SystemBridge
-    private let config: GuardianConfig
+    private var config: GuardianConfig
     private let logger: EventLogger
 
     private var selectedScreenIndex: Int = 0
@@ -115,6 +116,8 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     private var craftModeForBlock: Bool = false
     private var musicPausedForStillThere: Bool = false
     private var expandOnNextLoad: Bool = false
+    private var setupPending: Bool
+    private var isModalPickerOpen: Bool = false
     private var idleWatchResetAt: Date = .distantPast
     private var lastMicInUse: Bool = false
     private var lunchPromptLoggedForDay: String = ""
@@ -131,10 +134,11 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     private var localMouseMonitor: Any?
     private let companion = CompanionWindowController()
 
-    init(config: GuardianConfig, bridge: SystemBridge, logger: EventLogger? = nil) {
+    init(config: GuardianConfig, bridge: SystemBridge, logger: EventLogger? = nil, needsSetup: Bool = false) {
         self.config = config
         self.bridge = bridge
         self.logger = logger ?? EventLogger(logPath: config.eventLogFile, jsonlPath: config.eventJsonlFile)
+        self.setupPending = needsSetup
 
         let initialRect = NSRect(x: 0, y: 0, width: 256, height: 40)
         self.panel = IslandPanel(
@@ -243,7 +247,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     }
 
     private func collapseIfClickedOutside() {
-        guard isExpanded else { return }
+        guard isExpanded, !isModalPickerOpen else { return }
         let loc = NSEvent.mouseLocation
         if !panel.frame.contains(loc) && !(companion.isVisible && companion.panelWindow.frame.contains(loc)) {
             collapseFromHost()
@@ -251,7 +255,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     }
 
     private func collapseFromHost() {
-        guard !stillThereActive else { return }
+        guard !stillThereActive, !isModalPickerOpen else { return }
         DispatchQueue.main.async { [weak self] in
             self?.webView.evaluateJavaScript("window.BreakGuardianHost && window.BreakGuardianHost.collapse();", completionHandler: nil)
         }
@@ -263,6 +267,10 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         hoverWatchTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
             guard let self = self, self.isExpanded else {
                 self?.stopHoverWatch()
+                return
+            }
+            if self.isModalPickerOpen {
+                self.outsideHoverTicks = 0
                 return
             }
             let loc = NSEvent.mouseLocation
@@ -346,6 +354,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             selectedScreenIndex = 0
         }
         repositionPanel(animated: false)
+        pushHostState(triggerLunch: false)
     }
 
     private func resetIdleTracking(clearCraftMode: Bool) {
@@ -569,18 +578,28 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     private func pushHostState(triggerLunch: Bool) {
         bridge.checkIsMediaPlaying { [weak self] playing in
             guard let self = self else { return }
+            let installedApps = SystemBridge.detectInstalledMusicApps(
+                including: (bundleId: self.config.musicAppBundleId, name: self.config.musicAppName)
+            )
             let payload: [String: Any] = [
                 "language": self.config.language,
                 "waterCount": self.bridge.currentWaterCount(),
                 "musicEnabled": self.bridge.isMusicPrefEnabled,
                 "musicPlaying": playing,
+                "musicAppBundleId": self.config.musicAppBundleId,
                 "musicAppName": self.config.musicAppName,
                 "hasMusicApp": !self.config.musicAppBundleId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                "installedMusicApps": installedApps,
+                "dailyLogFormat": self.config.dailyLogFormat,
+                "obsidianDailyDir": self.config.obsidianDailyDir,
+                "eventLogPath": GuardianConfig.expand(self.config.eventLogFile).path,
+                "needsSetup": self.setupPending,
                 "preSignalMinutes": self.config.preSignalMinutes,
                 "stillThereCountdownSeconds": self.config.stillThereCountdownSeconds,
                 "craftModeForBlock": self.craftModeForBlock,
                 "companionOut": self.companion.isVisible,
                 "inMeeting": self.bridge.isMicrophoneInUse(),
+                "screenCount": NSScreen.screens.count,
                 "screenLabel": self.screenLabel(),
                 "lunchAvailable": self.bridge.isLunchAvailableNow(),
                 "lunchDoneToday": self.bridge.isLunchDoneToday(),
@@ -640,12 +659,131 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             )
 
         case "switchScreen":
-            let count = max(1, NSScreen.screens.count)
+            let count = NSScreen.screens.count
+            guard count > 1 else { return }
             selectedScreenIndex = (selectedScreenIndex + 1) % count
             repositionPanel(animated: true)
             companion.moveToScreen(index: selectedScreenIndex)
             logger.log(source: .user, event: "SCREEN_SWITCH", mode: activePhase, details: "screen_index=\(selectedScreenIndex)")
             pushHostState(triggerLunch: false)
+
+        case "saveSettings":
+            let hadMusicBefore = !config.musicAppBundleId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let nextConfig = config.updatingUserSettings(
+                language: body["language"] as? String ?? config.language,
+                musicBundleId: body["musicAppBundleId"] as? String ?? "",
+                musicName: body["musicAppName"] as? String ?? "",
+                dailyLogFormat: body["dailyLogFormat"] as? String ?? "none",
+                obsidianDailyDir: body["obsidianDailyDir"] as? String ?? ""
+            )
+            do {
+                _ = try GuardianConfig.save(nextConfig)
+                self.config = nextConfig
+                self.bridge.updateConfig(nextConfig)
+                let hasMusicNow = !nextConfig.musicAppBundleId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                if !hasMusicNow {
+                    self.bridge.isMusicPrefEnabled = false
+                } else if !hadMusicBefore {
+                    self.bridge.isMusicPrefEnabled = true
+                }
+                self.setupPending = false
+                let musicDesc = nextConfig.musicAppName.isEmpty ? "none" : nextConfig.musicAppName
+                self.logger.log(
+                    source: .user,
+                    event: "CONFIG_SAVED",
+                    mode: self.activePhase,
+                    details: "lang=\(nextConfig.language) | music=\(musicDesc) | daily_log=\(nextConfig.dailyLogFormat)"
+                )
+                self.bridge.updateLiveStatus(
+                    phase: self.activePhase,
+                    intent: self.activeIntent,
+                    targetMinutes: self.activeTargetMinutes,
+                    drinksCount: self.bridge.currentWaterCount()
+                )
+                self.pushHostState(triggerLunch: false)
+            } catch {
+                fputs("⚠️ BreakGuardian: failed to save config: \(error)\n", stderr)
+            }
+
+        case "dismissSetup":
+            let lang = body["language"] as? String ?? config.language
+            let initialCfg = config.updatingUserSettings(
+                language: lang,
+                musicBundleId: config.musicAppBundleId,
+                musicName: config.musicAppName,
+                dailyLogFormat: config.dailyLogFormat,
+                obsidianDailyDir: config.obsidianDailyDir
+            )
+            if !GuardianConfig.hasSavedConfig() {
+                _ = try? GuardianConfig.save(initialCfg)
+            }
+            self.config = initialCfg
+            self.bridge.updateConfig(initialCfg)
+            self.setupPending = false
+            self.logger.log(source: .user, event: "SETUP_SKIPPED", mode: self.activePhase, details: "lang=\(initialCfg.language)")
+            self.pushHostState(triggerLunch: false)
+
+        case "pickMusicApp":
+            isModalPickerOpen = true
+            NSApp.activate(ignoringOtherApps: true)
+            let openPanel = NSOpenPanel()
+            openPanel.canChooseFiles = true
+            openPanel.canChooseDirectories = false
+            openPanel.allowsMultipleSelection = false
+            openPanel.allowedContentTypes = [.applicationBundle]
+            openPanel.directoryURL = URL(fileURLWithPath: "/Applications")
+            let response = openPanel.runModal()
+            isModalPickerOpen = false
+            panel.makeKeyAndOrderFront(nil)
+            if response == .OK, let appURL = openPanel.url,
+               let bundleId = Bundle(url: appURL)?.bundleIdentifier,
+               GuardianConfig.isValidBundleId(bundleId) {
+                let rawName = FileManager.default.displayName(atPath: appURL.path)
+                let cleanName = rawName.hasSuffix(".app") ? String(rawName.dropLast(4)) : rawName
+                webView.callAsyncJavaScript(
+                    "window.BreakGuardianHost && window.BreakGuardianHost.applyPickedMusicApp(bundleId, name);",
+                    arguments: ["bundleId": bundleId, "name": cleanName],
+                    in: nil,
+                    in: .page,
+                    completionHandler: nil
+                )
+            }
+
+        case "pickLogsDir":
+            isModalPickerOpen = true
+            NSApp.activate(ignoringOtherApps: true)
+            let openPanel = NSOpenPanel()
+            openPanel.canChooseFiles = false
+            openPanel.canChooseDirectories = true
+            openPanel.canCreateDirectories = true
+            openPanel.allowsMultipleSelection = false
+            if !config.obsidianDailyDir.isEmpty {
+                openPanel.directoryURL = GuardianConfig.expand(config.obsidianDailyDir)
+            } else {
+                openPanel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
+            }
+            let response = openPanel.runModal()
+            isModalPickerOpen = false
+            panel.makeKeyAndOrderFront(nil)
+            if response == .OK, let dirURL = openPanel.url, GuardianConfig.isSafeDestination(dirURL) {
+                webView.callAsyncJavaScript(
+                    "window.BreakGuardianHost && window.BreakGuardianHost.applyPickedLogsDir(dirPath);",
+                    arguments: ["dirPath": dirURL.path],
+                    in: nil,
+                    in: .page,
+                    completionHandler: nil
+                )
+            }
+
+        case "openEventLog":
+            let logURL = GuardianConfig.expand(config.eventLogFile)
+            if !FileManager.default.fileExists(atPath: logURL.path) {
+                logger.log(source: .system, event: "OPEN_LOGS", mode: activePhase, details: "created_on_view")
+            }
+            logger.flushSync()
+            if !NSWorkspace.shared.open(logURL) {
+                NSWorkspace.shared.activateFileViewerSelecting([logURL])
+            }
 
         case "setMusicPref":
             if let enabled = body["enabled"] as? Bool {

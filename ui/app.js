@@ -12,9 +12,11 @@
 
   const cardStateBadge = document.getElementById("card-state-badge");
   const cardSubtitle = document.getElementById("card-subtitle");
+  const btnSwitchScreen = document.getElementById("btn-switch-screen");
   const cardWaterBtn = document.getElementById("card-water-btn");
   const cardWaterBadge = document.getElementById("card-water-badge");
   const footerStatusMeta = document.getElementById("footer-status-meta");
+  const btnSettings = document.getElementById("btn-settings");
 
   const panelIdle = document.getElementById("panel-idle");
   const panelActive = document.getElementById("panel-active");
@@ -22,6 +24,24 @@
   const panelPause = document.getElementById("panel-pause");
   const panelAway = document.getElementById("panel-away");
   const panelLunch = document.getElementById("panel-lunch");
+  const panelSettings = document.getElementById("panel-settings");
+
+  const setLangEn = document.getElementById("set-lang-en");
+  const setLangFr = document.getElementById("set-lang-fr");
+  const setMusicSelect = document.getElementById("set-music-select");
+  const btnPickMusic = document.getElementById("btn-pick-music");
+  const setLogFormat = document.getElementById("set-log-format");
+  const setLogDirRow = document.getElementById("set-log-dir-row");
+  const setLogDirInput = document.getElementById("set-log-dir-input");
+  const btnPickLogDir = document.getElementById("btn-pick-log-dir");
+  const setLogError = document.getElementById("set-log-error");
+  const setEventLogHint = document.getElementById("set-event-log-hint");
+  const btnOpenEventLog = document.getElementById("btn-open-event-log");
+  const btnSettingsCancel = document.getElementById("btn-settings-cancel");
+  const btnSettingsSave = document.getElementById("btn-settings-save");
+
+  const idleMusicRow = document.getElementById("idle-music-row");
+  const interstitialMusicRow = document.getElementById("interstitial-music-row");
 
   const presetBtns = Array.from(document.querySelectorAll(".preset-btn"));
   const workModeRow = document.getElementById("work-mode-row");
@@ -94,14 +114,32 @@
     isCustomMode: false,
     musicEnabled: true,
     musicPlaying: false,
+    musicAppBundleId: "",
     musicAppName: "Music",
     hasMusicApp: true,
+    installedMusicApps: [],
+    dailyLogFormat: "none",
+    obsidianDailyDir: "",
+    eventLogPath: "~/.break-guardian/events.log",
     inMeeting: false,
     waterCount: 0,
+    screenCount: 1,
     screenLabel: "Main",
     lunchAvailable: false,
     lunchDoneToday: false,
     pinnedByRecovery: false,
+
+    settingsOpen: false,
+    isSetupMode: false,
+    setupHandled: false,
+    savedLanguage: "en",
+    settingsDraft: {
+      language: "en",
+      musicAppBundleId: "",
+      musicAppName: "",
+      dailyLogFormat: "none",
+      obsidianDailyDir: ""
+    },
 
     stillThereActive: false,
     stillThereIdleMinutes: 5,
@@ -138,11 +176,11 @@
 
   function isAnyInputFocused() {
     const active = document.activeElement;
-    return active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+    return active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT");
   }
 
   function isPinnedOpen() {
-    return state.pinnedByRecovery || state.stillThereActive;
+    return state.pinnedByRecovery || state.stillThereActive || state.settingsOpen;
   }
 
   function clearStillThereState() {
@@ -203,6 +241,64 @@
   const i18n = window.BreakGuardianI18N;
   function tr(key, vars) {
     return i18n ? i18n.t(state.language, key, vars) : key;
+  }
+
+  function populateMusicOptions(selectedBundleId) {
+    if (!setMusicSelect || typeof setMusicSelect.replaceChildren !== "function") return;
+    const opts = [];
+    const noneOpt = document.createElement("option");
+    noneOpt.value = "";
+    noneOpt.textContent = tr("settingsMusicNone");
+    opts.push(noneOpt);
+
+    (state.installedMusicApps || []).forEach((item) => {
+      if (!item || !item.bundleId) return;
+      const opt = document.createElement("option");
+      opt.value = item.bundleId;
+      opt.textContent = item.name || item.bundleId;
+      opts.push(opt);
+    });
+    setMusicSelect.replaceChildren(...opts);
+    setMusicSelect.value = selectedBundleId || "";
+  }
+
+  function openSettings({ setupMode = false } = {}) {
+    state.savedLanguage = state.language;
+    state.settingsDraft = {
+      language: state.language,
+      musicAppBundleId: state.hasMusicApp ? state.musicAppBundleId : "",
+      musicAppName: state.hasMusicApp ? state.musicAppName : "",
+      dailyLogFormat: state.dailyLogFormat || "none",
+      obsidianDailyDir: state.obsidianDailyDir || ""
+    };
+    state.isSetupMode = Boolean(setupMode);
+    state.settingsOpen = true;
+    state.expanded = true;
+    populateMusicOptions(state.settingsDraft.musicAppBundleId);
+    if (setLogFormat) setLogFormat.value = state.settingsDraft.dailyLogFormat;
+    if (setLogDirInput) setLogDirInput.value = state.settingsDraft.obsidianDailyDir;
+    if (setLogError) setLogError.classList.add("is-hidden");
+    render();
+  }
+
+  function closeSettingsDiscard() {
+    if (!state.settingsOpen) return;
+    if (state.isSetupMode) {
+      state.setupHandled = true;
+      state.language = state.settingsDraft.language;
+      syncLanguageUI(true);
+      sendToHost({ type: "dismissSetup", language: state.language });
+      state.settingsOpen = false;
+      state.isSetupMode = false;
+      render();
+      return;
+    }
+    if (state.language !== state.savedLanguage) {
+      state.language = state.savedLanguage;
+      syncLanguageUI(true);
+    }
+    state.settingsOpen = false;
+    render();
   }
 
   function applyIdleModeCopy() {
@@ -268,8 +364,16 @@
     cardBunnyBtn.setAttribute("title", bunnyBtnLabel);
     cardBunnyBtn.setAttribute("aria-label", bunnyBtnLabel);
 
+    btnSwitchScreen.classList.toggle("is-hidden", state.screenCount <= 1);
+    footerStatusMeta.classList.toggle("is-hidden", state.screenCount <= 1);
+    btnSettings.classList.toggle("is-active", state.settingsOpen);
+
     const musicLabel = `${state.musicAppName} ↗`;
     const musicTitle = tr("musicOpenTitle", { app: state.musicAppName });
+    idleMusicRow.classList.toggle("is-hidden", !state.hasMusicApp);
+    interstitialMusicRow.classList.toggle("is-hidden", !state.hasMusicApp);
+    btnMusicToggleLive.classList.toggle("is-hidden", !state.hasMusicApp);
+    btnPauseMusicToggle.classList.toggle("is-hidden", !state.hasMusicApp);
     btnOpenMusic.textContent = musicLabel;
     btnOpenMusic.setAttribute("title", musicTitle);
     btnOpenMusic.classList.toggle("is-hidden", !state.hasMusicApp);
@@ -305,27 +409,38 @@
     }
 
     // Expanded panels
-    panelIdle.classList.toggle("is-hidden", state.phase !== "sleep");
-    const inActiveBlock = ["focus", "stretch", "overtime"].includes(state.phase);
+    const inActiveBlock = !state.settingsOpen && ["focus", "stretch", "overtime"].includes(state.phase);
+    panelIdle.classList.toggle("is-hidden", state.settingsOpen || state.phase !== "sleep");
     panelActive.classList.toggle("is-hidden", !inActiveBlock);
     activeControls.classList.toggle("is-hidden", !inActiveBlock || state.stillThereActive);
     stillThereBox.classList.toggle("is-hidden", !inActiveBlock || !state.stillThereActive);
-    panelInterstitial.classList.toggle("is-hidden", state.phase !== "interstitial");
-    panelPause.classList.toggle("is-hidden", state.phase !== "pause");
-    panelAway.classList.toggle("is-hidden", state.phase !== "away");
-    panelLunch.classList.toggle("is-hidden", state.phase !== "lunch");
+    panelInterstitial.classList.toggle("is-hidden", state.settingsOpen || state.phase !== "interstitial");
+    panelPause.classList.toggle("is-hidden", state.settingsOpen || state.phase !== "pause");
+    panelAway.classList.toggle("is-hidden", state.settingsOpen || state.phase !== "away");
+    panelLunch.classList.toggle("is-hidden", state.settingsOpen || state.phase !== "lunch");
+    panelSettings.classList.toggle("is-hidden", !state.settingsOpen);
 
     interstitialPauseFields.classList.toggle("is-hidden", state.pendingLunchFromFocus);
     interstitialLunchActions.classList.toggle("is-hidden", !state.pendingLunchFromFocus);
 
     // Eat button availability (11:30 - 14:00 unless already eaten)
-    const showEat = state.lunchAvailable || isLunchWindowNow();
+    const showEat = !state.settingsOpen && (state.lunchAvailable || isLunchWindowNow());
     btnEatIdle.classList.toggle("is-hidden", !showEat);
     btnEatActive.classList.toggle("is-hidden", !showEat || state.stillThereActive);
     btnEatPause.classList.toggle("is-hidden", !showEat);
 
     // Header copy (real product info only, zero emojis)
-    if (state.phase === "sleep") {
+    if (state.settingsOpen) {
+      cardStateBadge.textContent = state.isSetupMode ? tr("badgeWelcome") : tr("badgeSettings");
+      cardSubtitle.textContent = state.isSetupMode ? tr("subWelcome") : tr("subSettings");
+      setLangEn.classList.toggle("is-selected", state.settingsDraft.language === "en");
+      setLangFr.classList.toggle("is-selected", state.settingsDraft.language === "fr");
+      const showDir = state.settingsDraft.dailyLogFormat !== "none";
+      setLogDirRow.classList.toggle("is-hidden", !showDir);
+      setEventLogHint.textContent = state.eventLogPath || "~/.break-guardian/events.log";
+      btnSettingsCancel.textContent = state.isSetupMode ? tr("settingsSkipBtn") : tr("cancelBtn");
+      btnSettingsSave.textContent = state.isSetupMode ? tr("settingsSaveStartBtn") : tr("settingsSaveBtn");
+    } else if (state.phase === "sleep") {
       applyIdleModeCopy();
       if (workModeRow) {
         workModeRow.classList.toggle("is-hidden", state.idleChoiceMode === "pause");
@@ -438,7 +553,8 @@
     state.expanded = false;
 
     const intent = intentInput.value.trim();
-    if (state.musicEnabled) {
+    const useMusic = Boolean(state.hasMusicApp && state.musicEnabled);
+    if (useMusic) {
       state.musicPlaying = true;
       state.lastLocalMusicAt = Date.now();
     }
@@ -446,7 +562,7 @@
       type: "startBlock",
       minutes: mins,
       intent,
-      musicEnabled: state.musicEnabled,
+      musicEnabled: useMusic,
       craftMode: state.craftModeForBlock
     });
     render();
@@ -595,8 +711,83 @@
     sendToHost({ type: "switchScreen" });
   });
 
-  document.getElementById("btn-switch-screen").addEventListener("click", () => {
+  btnSwitchScreen.addEventListener("click", () => {
     sendToHost({ type: "switchScreen" });
+  });
+
+  btnSettings.addEventListener("click", () => {
+    if (state.settingsOpen) {
+      closeSettingsDiscard();
+    } else {
+      openSettings({ setupMode: false });
+    }
+  });
+
+  const selectSettingsLang = (lang) => {
+    const norm = i18n ? i18n.normalize(lang) : lang;
+    state.settingsDraft.language = norm;
+    state.language = norm;
+    syncLanguageUI(true);
+    populateMusicOptions(state.settingsDraft.musicAppBundleId);
+    render();
+  };
+  setLangEn.addEventListener("click", () => selectSettingsLang("en"));
+  setLangFr.addEventListener("click", () => selectSettingsLang("fr"));
+
+  setMusicSelect.addEventListener("change", () => {
+    const bid = setMusicSelect.value || "";
+    state.settingsDraft.musicAppBundleId = bid;
+    const match = (state.installedMusicApps || []).find((a) => a.bundleId === bid);
+    state.settingsDraft.musicAppName = match ? match.name : "";
+  });
+
+  btnPickMusic.addEventListener("click", () => sendToHost({ type: "pickMusicApp" }));
+
+  setLogFormat.addEventListener("change", () => {
+    state.settingsDraft.dailyLogFormat = setLogFormat.value || "none";
+    setLogError.classList.add("is-hidden");
+    render();
+  });
+
+  btnPickLogDir.addEventListener("click", () => sendToHost({ type: "pickLogsDir" }));
+  btnOpenEventLog.addEventListener("click", () => sendToHost({ type: "openEventLog" }));
+  btnSettingsCancel.addEventListener("click", closeSettingsDiscard);
+
+  btnSettingsSave.addEventListener("click", () => {
+    const fmt = state.settingsDraft.dailyLogFormat || "none";
+    const dir = (state.settingsDraft.obsidianDailyDir || "").trim();
+    if (fmt !== "none" && !dir) {
+      setLogError.classList.remove("is-hidden");
+      render();
+      return;
+    }
+    setLogError.classList.add("is-hidden");
+
+    const bid = (state.settingsDraft.musicAppBundleId || "").trim();
+    const bName = (state.settingsDraft.musicAppName || "").trim();
+    state.language = state.settingsDraft.language;
+    state.savedLanguage = state.language;
+    state.musicAppBundleId = bid;
+    state.musicAppName = bName;
+    state.hasMusicApp = Boolean(bid);
+    state.musicEnabled = Boolean(bid);
+    musicToggle.checked = state.musicEnabled;
+    state.dailyLogFormat = fmt;
+    state.obsidianDailyDir = fmt === "none" ? "" : dir;
+    state.settingsOpen = false;
+    state.isSetupMode = false;
+    state.setupHandled = true;
+
+    syncLanguageUI(true);
+    sendToHost({
+      type: "saveSettings",
+      language: state.language,
+      musicAppBundleId: bid,
+      musicAppName: bName,
+      dailyLogFormat: fmt,
+      obsidianDailyDir: state.obsidianDailyDir
+    });
+    render();
   });
 
   cardBunnyBtn.addEventListener("click", () => {
@@ -665,7 +856,7 @@
   btnStart.addEventListener("click", () => {
     if (state.idleChoiceMode === "pause") {
       const pIntent = intentInput.value.trim();
-      const cutMusic = musicToggle.checked;
+      const cutMusic = Boolean(state.hasMusicApp && musicToggle.checked);
       intentInput.value = "";
       startPauseSession({ pauseIntent: pIntent, cutMusic });
     } else {
@@ -908,7 +1099,7 @@
   // Host -> UI events
   window.BreakGuardianHost = {
     applyHostState(payload) {
-      if (typeof payload.language === "string" && i18n) {
+      if (typeof payload.language === "string" && i18n && !state.settingsOpen) {
         const nextLang = i18n.normalize(payload.language);
         if (nextLang !== state.language) {
           state.language = nextLang;
@@ -925,22 +1116,60 @@
       if (typeof payload.musicPlaying === "boolean" && Date.now() - state.lastLocalMusicAt > 6000) {
         state.musicPlaying = payload.musicPlaying;
       }
-      if (typeof payload.musicAppName === "string" && payload.musicAppName.trim()) {
+      if (typeof payload.musicAppBundleId === "string") {
+        state.musicAppBundleId = payload.musicAppBundleId.trim();
+      }
+      if (typeof payload.musicAppName === "string") {
         state.musicAppName = payload.musicAppName.trim();
       }
       if (typeof payload.hasMusicApp === "boolean") state.hasMusicApp = payload.hasMusicApp;
+      if (Array.isArray(payload.installedMusicApps)) {
+        state.installedMusicApps = payload.installedMusicApps;
+        if (state.settingsOpen) {
+          populateMusicOptions(state.settingsDraft.musicAppBundleId);
+        }
+      }
+      if (typeof payload.dailyLogFormat === "string") state.dailyLogFormat = payload.dailyLogFormat;
+      if (typeof payload.obsidianDailyDir === "string") state.obsidianDailyDir = payload.obsidianDailyDir;
+      if (typeof payload.eventLogPath === "string" && payload.eventLogPath.trim()) {
+        state.eventLogPath = payload.eventLogPath.trim();
+      }
       if (typeof payload.preSignalMinutes === "number" && payload.preSignalMinutes > 0) {
         state.preSignalMinutes = payload.preSignalMinutes;
       }
       if (typeof payload.companionOut === "boolean") state.companionOut = payload.companionOut;
       if (typeof payload.inMeeting === "boolean") state.inMeeting = payload.inMeeting;
+      if (typeof payload.screenCount === "number") state.screenCount = Math.max(1, payload.screenCount);
       if (typeof payload.screenLabel === "string") state.screenLabel = payload.screenLabel;
       if (typeof payload.lunchAvailable === "boolean") state.lunchAvailable = payload.lunchAvailable;
       if (typeof payload.lunchDoneToday === "boolean") state.lunchDoneToday = payload.lunchDoneToday;
       if (typeof payload.craftModeForBlock === "boolean") state.craftModeForBlock = payload.craftModeForBlock;
-      if (payload.triggerLunch && state.phase === "sleep" && !isAnyInputFocused()) {
+      if (payload.triggerLunch && state.phase === "sleep" && !state.settingsOpen && !isAnyInputFocused()) {
         state.phase = "lunch";
       }
+      if (payload.needsSetup && !state.setupHandled && !state.settingsOpen) {
+        openSettings({ setupMode: true });
+        return;
+      }
+      render();
+    },
+    applyPickedMusicApp(bundleId, name) {
+      if (!bundleId) return;
+      const list = Array.isArray(state.installedMusicApps) ? [...state.installedMusicApps] : [];
+      if (!list.some((item) => item && item.bundleId === bundleId)) {
+        list.push({ bundleId, name: name || bundleId });
+      }
+      state.installedMusicApps = list;
+      state.settingsDraft.musicAppBundleId = bundleId;
+      state.settingsDraft.musicAppName = name || bundleId;
+      populateMusicOptions(bundleId);
+      render();
+    },
+    applyPickedLogsDir(dirPath) {
+      if (!dirPath) return;
+      state.settingsDraft.obsidianDailyDir = dirPath;
+      if (setLogDirInput) setLogDirInput.value = dirPath;
+      if (setLogError) setLogError.classList.add("is-hidden");
       render();
     },
     adjustForSystemSleep(sleptSeconds) {
@@ -998,10 +1227,17 @@
       }
     },
     collapse() {
-      if (state.stillThereActive) return;
+      if (state.stillThereActive || (state.settingsOpen && state.isSetupMode)) return;
       if (state.expanded) {
         if (document.activeElement && document.activeElement.blur) {
           document.activeElement.blur();
+        }
+        if (state.settingsOpen) {
+          if (state.language !== state.savedLanguage) {
+            state.language = state.savedLanguage;
+            syncLanguageUI(true);
+          }
+          state.settingsOpen = false;
         }
         state.pinnedByRecovery = false;
         state.expanded = false;

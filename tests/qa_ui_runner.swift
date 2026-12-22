@@ -359,7 +359,69 @@ final class QARunner: NSObject, WKNavigationDelegate {
         assert(compLunchMood == "lunch", "Companion must display lunch carrot mood, got \(compLunchMood ?? "nil")")
         snapshot("qa_6_companion_lunch.png")
 
-        print("✅ ALL WKWEBVIEW + NATIVE QA TESTS PASSED (6/6 suites, 0 regressions)")
+        // Test 7: First-launch Setup Wizard, Single-screen hiding, Settings gear & zero horizontal overflow
+        loaded = false
+        window.setFrame(NSRect(x: 0, y: 0, width: 256, height: 40), display: true)
+        webView.frame = NSRect(x: 0, y: 0, width: 256, height: 40)
+        webView.loadFileURL(uiDir.appendingPathComponent("index.html"), allowingReadAccessTo: uiDir)
+        assert(waitUntil(5.0) { self.loaded }, "index.html reload for setup QA failed")
+        recorder.clear()
+        _ = eval("""
+            window.BreakGuardianHost.applyHostState({
+              language: 'en',
+              hasMusicApp: false,
+              musicAppBundleId: '',
+              musicAppName: '',
+              installedMusicApps: [
+                { bundleId: 'com.spotify.client', name: 'Spotify' },
+                { bundleId: 'com.apple.Music', name: 'Apple Music' }
+              ],
+              dailyLogFormat: 'none',
+              obsidianDailyDir: '',
+              eventLogPath: '~/.break-guardian/events.log',
+              screenCount: 1,
+              screenLabel: 'Main',
+              needsSetup: true
+            });
+        """)
+        assert(waitUntil(0.5) { self.recorder.last(of: "resize")?["expanded"] as? Bool == true }, "Setup wizard must expand panel")
+        if let r = recorder.last(of: "resize"),
+           let w = (r["width"] as? NSNumber)?.doubleValue,
+           let h = (r["height"] as? NSNumber)?.doubleValue {
+            window.setFrame(NSRect(x: 0, y: 0, width: w, height: h), display: true)
+            webView.frame = NSRect(x: 0, y: 0, width: w, height: h)
+        }
+        _ = waitUntil(0.15) { false }
+        let singleScreenHidden = eval("document.getElementById('btn-switch-screen').classList.contains('is-hidden') && document.getElementById('footer-status-meta').classList.contains('is-hidden')") as? Bool ?? false
+        assert(singleScreenHidden, "Single screen (screenCount=1) MUST hide screen switch icon and footer label")
+        let setupOverflow = eval("document.getElementById('card-view').scrollWidth > document.getElementById('card-view').clientWidth") as? Bool ?? true
+        assert(!setupOverflow, "Setup wizard must NOT horizontally overflow 360px card")
+        snapshot("qa_13_setup_wizard.png")
+
+        // Switch to 2 screens & save wizard -> multi-screen icon appears, gear opens Settings cleanly
+        _ = eval("""
+            window.BreakGuardianHost.applyHostState({ screenCount: 2, screenLabel: 'Display 2' });
+            document.getElementById('set-lang-fr').click();
+            document.getElementById('set-music-select').value = 'com.spotify.client';
+            document.getElementById('set-music-select').dispatchEvent(new Event('change'));
+            document.getElementById('btn-settings-save').click();
+        """)
+        _ = waitUntil(0.2) { false }
+        let multiScreenShown = eval("!document.getElementById('btn-switch-screen').classList.contains('is-hidden')") as? Bool ?? false
+        assert(multiScreenShown, "Multi-screen (screenCount=2) MUST reveal screen switch icon")
+        assert(recorder.last(of: "saveSettings")?["musicAppBundleId"] as? String == "com.spotify.client", "saveSettings must include chosen Spotify bundleId")
+
+        _ = eval("document.getElementById('btn-settings').click();")
+        _ = waitUntil(0.2) { false }
+        if let r = recorder.last(of: "resize"),
+           let w = (r["width"] as? NSNumber)?.doubleValue,
+           let h = (r["height"] as? NSNumber)?.doubleValue {
+            window.setFrame(NSRect(x: 0, y: 0, width: w, height: h), display: true)
+            webView.frame = NSRect(x: 0, y: 0, width: w, height: h)
+        }
+        snapshot("qa_14_settings.png")
+
+        print("✅ ALL WKWEBVIEW + NATIVE QA TESTS PASSED (7/7 suites, 0 regressions)")
     }
 }
 

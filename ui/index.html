@@ -86,7 +86,7 @@
 
           <input id="intent-input" class="text-input" type="text" placeholder="Block intent (optional)..." maxlength="80" />
 
-          <div class="music-row">
+          <div id="idle-music-row" class="music-row">
             <label class="toggle-label">
               <input id="music-toggle" type="checkbox" checked />
               <span class="toggle-switch"></span>
@@ -156,7 +156,7 @@
 
           <div id="interstitial-pause-fields" class="panel-section">
             <input id="interstitial-pause-intent" class="text-input" type="text" data-i18n-placeholder="pauseIntentPlaceholder" placeholder="Break intent (optional)..." maxlength="80" />
-            <div class="music-row">
+            <div id="interstitial-music-row" class="music-row">
               <label class="toggle-label">
                 <input id="pause-cut-music-toggle" type="checkbox" checked />
                 <span class="toggle-switch"></span>
@@ -214,6 +214,51 @@
           </div>
         </section>
 
+        <!-- VIEW 7: SETTINGS & FIRST-LAUNCH WIZARD -->
+        <section id="panel-settings" class="panel-section settings-panel is-hidden">
+          <div class="settings-group">
+            <div class="settings-label" data-i18n="settingsLangLabel">Language</div>
+            <div class="lang-segmented" role="group" aria-label="Language">
+              <button id="set-lang-en" class="seg-btn is-selected" type="button" data-lang="en">English</button>
+              <button id="set-lang-fr" class="seg-btn" type="button" data-lang="fr">Français</button>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <label class="settings-label" for="set-music-select" data-i18n="settingsMusicLabel">Music player</label>
+            <div class="settings-inline-row">
+              <select id="set-music-select" class="text-input settings-select"></select>
+              <button id="btn-pick-music" class="ghost-btn" type="button" data-i18n="settingsBrowseAppBtn">Browse…</button>
+            </div>
+          </div>
+
+          <div class="settings-group">
+            <label class="settings-label" for="set-log-format" data-i18n="settingsLogsLabel">Daily session logs</label>
+            <select id="set-log-format" class="text-input settings-select">
+              <option value="none" data-i18n="logFmtNone">Timeline only (~/.break-guardian/events.log)</option>
+              <option value="markdown" data-i18n="logFmtMarkdown">Markdown folder (YYYY-MM-DD.md)</option>
+              <option value="obsidian" data-i18n="logFmtObsidian">Obsidian Daily Notes</option>
+              <option value="jsonl" data-i18n="logFmtJsonl">JSONL (scripts / Notion)</option>
+            </select>
+
+            <div id="set-log-dir-row" class="settings-inline-row is-hidden">
+              <input id="set-log-dir-input" class="text-input settings-path-input" type="text" readonly data-i18n-placeholder="settingsDirPlaceholder" placeholder="Choose a destination folder..." />
+              <button id="btn-pick-log-dir" class="ghost-btn" type="button" data-i18n="settingsChooseDirBtn">Choose…</button>
+            </div>
+            <div id="set-log-error" class="settings-error is-hidden" data-i18n="settingsDirRequired">Please choose a folder for daily logs.</div>
+
+            <div class="settings-log-meta">
+              <span id="set-event-log-hint" class="settings-hint">~/.break-guardian/events.log</span>
+              <button id="btn-open-event-log" class="ghost-btn" type="button" data-i18n="settingsOpenLogsBtn">Open logs ↗</button>
+            </div>
+          </div>
+
+          <div class="interstitial-actions">
+            <button id="btn-settings-cancel" class="secondary-btn" type="button" data-i18n="cancelBtn">Cancel</button>
+            <button id="btn-settings-save" class="primary-btn" type="button" data-i18n="settingsSaveBtn">Save</button>
+          </div>
+        </section>
+
         <!-- SHARED FOOTER -->
         <div class="card-footer">
           <button id="card-water-btn" class="footer-water-btn" type="button">
@@ -223,7 +268,15 @@
             <span data-i18n="cardWaterLabel">+1 glass</span>
             <span id="card-water-badge" class="water-count-badge">0</span>
           </button>
-          <span id="footer-status-meta" class="footer-meta">Main</span>
+          <div class="footer-right">
+            <span id="footer-status-meta" class="footer-meta is-hidden">Main</span>
+            <button id="btn-settings" class="icon-btn rim-glass footer-gear-btn" type="button" data-i18n-title="settingsBtnTitle" data-i18n-aria="settingsBtnAria" title="Settings" aria-label="Settings">
+              <svg class="svg-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="8" cy="8" r="2.2" />
+                <path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1" />
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
     </div>

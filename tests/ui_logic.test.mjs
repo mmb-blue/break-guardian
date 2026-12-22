@@ -668,3 +668,120 @@ test("Pre-block Off-screen toggle sends craftMode flag on startBlock without men
   assert.equal(startMsg.craftMode, true);
   assert.equal(getEl("card-state-badge").textContent, "Focus · Hors ordi");
 });
+
+test("First-launch setup wizard, bottom-right gear settings, single-screen hiding & no forced Apple Music", () => {
+  const posted = [];
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) {
+      const el = createFakeElement(id);
+      const origAdd = el.addEventListener.bind(el);
+      const changeListeners = [];
+      el.addEventListener = (evt, fn) => {
+        if (evt === "change") changeListeners.push(fn);
+        origAdd(evt, fn);
+      };
+      el.setChange = (val) => {
+        el.value = val;
+        changeListeners.forEach((fn) => fn());
+      };
+      elements.set(id, el);
+    }
+    return elements.get(id);
+  };
+  const pillSprite = createFakeElement("pill-bunny-sprite");
+  let createdCount = 0;
+
+  const ctx = vm.createContext({
+    window: { webkit: { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } } },
+    document: {
+      activeElement: null,
+      documentElement: { lang: "en" },
+      body: createFakeElement("body"),
+      createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
+      getElementById: getEl,
+      querySelectorAll() { return []; }
+    },
+    Date,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    Math, parseInt, Number, Boolean, String, Array, Object
+  });
+  ctx.window = ctx;
+  ctx.window.webkit = { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } };
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx);
+
+  // Fresh install host payload: 1 screen, no music app, needsSetup: true
+  ctx.BreakGuardianHost.applyHostState({
+    language: "en",
+    hasMusicApp: false,
+    musicAppBundleId: "",
+    musicAppName: "",
+    installedMusicApps: [{ bundleId: "com.spotify.client", name: "Spotify" }],
+    dailyLogFormat: "none",
+    obsidianDailyDir: "",
+    eventLogPath: "/Users/test/.break-guardian/events.log",
+    screenCount: 1,
+    screenLabel: "Main",
+    needsSetup: true
+  });
+
+  // Single screen MUST hide switch-screen button & footer label; setup wizard opens automatically
+  assert.equal(getEl("btn-switch-screen").classList.contains("is-hidden"), true);
+  assert.equal(getEl("footer-status-meta").classList.contains("is-hidden"), true);
+  assert.equal(getEl("panel-settings").classList.contains("is-hidden"), false);
+  assert.equal(getEl("card-state-badge").textContent, "Welcome");
+  assert.equal(getEl("idle-music-row").classList.contains("is-hidden"), true);
+
+  // Switch preview language to FR inside wizard
+  getEl("set-lang-fr").click();
+  assert.equal(getEl("card-state-badge").textContent, "Bienvenue");
+
+  // Choosing markdown without folder blocks save with inline error
+  getEl("set-log-format").setChange("markdown");
+  getEl("btn-settings-save").click();
+  assert.equal(getEl("set-log-error").classList.contains("is-hidden"), false);
+  assert.equal(posted.some((m) => m.type === "saveSettings"), false);
+
+  // Pick folder + Spotify (via native callback & select), 5s background refresh must NOT wipe draft
+  getEl("set-music-select").setChange("com.spotify.client");
+  ctx.BreakGuardianHost.applyHostState({
+    language: "en",
+    hasMusicApp: false,
+    screenCount: 2,
+    screenLabel: "Display 2"
+  });
+  assert.equal(getEl("card-state-badge").textContent, "Bienvenue");
+  assert.equal(getEl("btn-switch-screen").classList.contains("is-hidden"), false);
+  assert.equal(getEl("footer-status-meta").classList.contains("is-hidden"), false);
+
+  ctx.BreakGuardianHost.applyPickedLogsDir("/Users/test/FocusLogs");
+  getEl("btn-settings-save").click();
+
+  const saved = posted.find((m) => m.type === "saveSettings");
+  assert.ok(saved);
+  assert.equal(saved.language, "fr");
+  assert.equal(saved.musicAppBundleId, "com.spotify.client");
+  assert.equal(saved.musicAppName, "Spotify");
+  assert.equal(saved.dailyLogFormat, "markdown");
+  assert.equal(saved.obsidianDailyDir, "/Users/test/FocusLogs");
+  assert.equal(getEl("panel-settings").classList.contains("is-hidden"), true);
+  assert.equal(getEl("idle-music-row").classList.contains("is-hidden"), false);
+
+  // Open settings mid-focus via footer gear, preview EN, then Cancel -> restores FR & preserves active focus!
+  getEl("btn-start").click();
+  getEl("btn-settings").click();
+  assert.equal(getEl("panel-settings").classList.contains("is-hidden"), false);
+  getEl("set-lang-en").click();
+  assert.equal(getEl("card-state-badge").textContent, "Settings");
+  getEl("btn-settings-cancel").click();
+  assert.equal(getEl("panel-settings").classList.contains("is-hidden"), true);
+  assert.equal(getEl("panel-active").classList.contains("is-hidden"), false);
+  assert.equal(getEl("card-state-badge").textContent, "Focus actif");
+});

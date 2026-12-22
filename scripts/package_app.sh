@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-2.3.4}"
+VERSION="${1:-2.4.0}"
 CLEAN_VERSION="${VERSION#v}"
 BUILD_NUMBER="${CLEAN_VERSION//./}"
 if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
@@ -182,11 +182,21 @@ Break Guardian — First Launch Guide (Unsigned Indie App)
 
    xattr -dr com.apple.quarantine /Applications/BreakGuardian.app && open /Applications/BreakGuardian.app
 
-3. Optional (configure FR/EN, Spotify/ytm-rs, Obsidian/Markdown logs):
-
-   /Applications/BreakGuardian.app/Contents/MacOS/BreakGuardian --setup
+3. On first launch, the in-app Welcome wizard will guide you through
+   language (EN/FR), your music app, and where to save daily logs.
 TXT
-hdiutil create -volname "Break Guardian" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null
+touch "$DMG_STAGE/.metadata_never_index"
+DMG_BUILT=0
+for attempt in 1 2 3; do
+  if hdiutil create -volname "Break Guardian" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null 2>&1; then
+    DMG_BUILT=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$DMG_BUILT" -ne 1 ]]; then
+  hdiutil create -volname "Break Guardian" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH"
+fi
 rm -rf "$DMG_STAGE"
 hdiutil verify "$DMG_PATH" >/dev/null
 

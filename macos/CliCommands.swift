@@ -133,7 +133,7 @@ enum CliCommands {
            [4] Custom macOS bundle ID
            [5] None (disable music integration)
         """)
-        let musicChoice = promptLine("Choose music preset (1-5)", defaultValue: "1")
+        let musicChoice = promptLine("Choose music preset (1-5)", defaultValue: "5")
         switch musicChoice {
         case "1":
             cfg.musicAppBundleId = "com.apple.Music"

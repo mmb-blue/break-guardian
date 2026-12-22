@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.4.0 — 2026-12-22
+
+### Added
+- **In-App First-Launch Setup Wizard & Bottom-Right Settings (`⚙️`):** Brand-new installs (no `config.json` yet) open straight into a guided 1-screen setup card; the bottom-right footer gear icon opens Settings anytime later without leaving the notch.
+- **Native Language, Music Player & Log Destination Pickers:** Switch live between English and Français, auto-detect installed players (Spotify, Apple Music, `ytm-rs`, YouTube Music, Tidal, Deezer, VLC) or browse any `.app`, choose daily log format (`Timeline only`, `Markdown folder`, `Obsidian Daily`, `JSONL`) via native macOS folder picker, and open `~/.break-guardian/events.log` in 1 click.
+
+### Fixed
+- **No unsolicited Apple Music launch on fresh installs:** New installs now default music integration to `None (disabled)` and daily logs to `Timeline only` (`events.log`) until configured, hiding empty music controls instead of launching Apple Music by surprise.
+- **Single-display cleanup:** The top-right display switcher button and footer screen badge automatically hide when only one screen is connected (`NSScreen.screens.count <= 1`) and appear dynamically when a secondary display is attached.
+
 ## v2.3.4 — 2026-12-22
 
 ### Fixed

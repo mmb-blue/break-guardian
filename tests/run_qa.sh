@@ -22,7 +22,12 @@ swiftc -O "$ROOT_DIR/tests/qa_ui_runner.swift" -framework AppKit -framework WebK
 "$BIN" "$ROOT_DIR" "$SNAP_DIR"
 rm -f "$BIN"
 
-echo "5/5 CLI smoke check (--help & --doctor)..."
+echo "5/5 CLI & fresh-install defaults smoke check (--help & --doctor)..."
 "$ROOT_DIR/.build/release/BreakGuardian" --help >/dev/null
 "$ROOT_DIR/.build/release/BreakGuardian" --doctor >/dev/null
-echo "✅ CLI smoke check passed"
+FRESH_HOME="$(mktemp -d /tmp/bg_fresh_home.XXXXXX)"
+trap 'rm -rf "$FRESH_HOME"' EXIT
+FRESH_DOC="$(HOME="$FRESH_HOME" "$ROOT_DIR/.build/release/BreakGuardian" --doctor)"
+echo "$FRESH_DOC" | grep -q "Music app        : (none) -> disabled" || { echo "❌ Fresh install must NOT enable Apple Music by default" >&2; exit 1; }
+echo "$FRESH_DOC" | grep -q "Daily log format : none" || { echo "❌ Fresh install daily log format must default to none" >&2; exit 1; }
+echo "✅ CLI & fresh-install defaults smoke check passed"

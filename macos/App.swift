@@ -8,16 +8,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installEditMenu()
 
         let config = GuardianConfig.load()
-        let isFirstLaunch = !FileManager.default.fileExists(atPath: GuardianConfig.expand(config.eventLogFile).path)
+        let needsSetup = !GuardianConfig.hasSavedConfig()
         let logger = EventLogger(logPath: config.eventLogFile, jsonlPath: config.eventJsonlFile)
         let bridge = SystemBridge(config: config, logger: logger)
-        let island = IslandWindowController(config: config, bridge: bridge, logger: logger)
+        let island = IslandWindowController(config: config, bridge: bridge, logger: logger, needsSetup: needsSetup)
         self.controller = island
 
         let tz = TimeZone.autoupdatingCurrent.identifier
         let musicDesc = config.musicAppName.isEmpty ? "none" : config.musicAppName
         logger.log(source: .system, event: "APP_START", mode: "sleep", details: "lang=\(config.language) | tz=\(tz) | music=\(musicDesc) | daily_log=\(config.dailyLogFormat)")
-        island.show(expandOnFirstOpen: isFirstLaunch)
+        island.show(expandOnFirstOpen: needsSetup)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

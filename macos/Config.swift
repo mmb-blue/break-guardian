@@ -43,9 +43,9 @@ struct GuardianConfig: Codable {
         waterStateFile: "~/.break-guardian/water_state.json",
         eventLogFile: "~/.break-guardian/events.log",
         eventJsonlFile: "",
-        dailyLogFormat: "obsidian",
-        musicAppBundleId: "com.apple.Music",
-        musicAppName: "Music",
+        dailyLogFormat: "none",
+        musicAppBundleId: "",
+        musicAppName: "",
         preSignalMinutes: 5,
         idlePauseSeconds: 300,
         stillThereCountdownSeconds: 60,
@@ -111,10 +111,36 @@ struct GuardianConfig: Codable {
         self.lunchPromptMinute = max(0, min(59, try c.decodeIfPresent(Int.self, forKey: .lunchPromptMinute) ?? d.lunchPromptMinute))
     }
 
-    static func load() -> GuardianConfig {
+    static func configFileCandidates() -> [URL] {
         let configURL = expand("~/Library/Application Support/BreakGuardian/config.json")
         let xdgURL = expand("~/.config/break-guardian/config.json")
-        for url in [xdgURL, configURL] {
+        return [xdgURL, configURL]
+    }
+
+    static func hasSavedConfig() -> Bool {
+        configFileCandidates().contains { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    static func configSaveURL() -> URL {
+        let candidates = configFileCandidates()
+        for url in candidates where FileManager.default.fileExists(atPath: url.path) {
+            return url
+        }
+        return candidates[0]
+    }
+
+    @discardableResult
+    static func save(_ config: GuardianConfig, to customURL: URL? = nil) throws -> URL {
+        let targetURL = customURL ?? configSaveURL()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(config)
+        try writeAtomicSecure(data, to: targetURL, privateFile: true)
+        return targetURL
+    }
+
+    static func load() -> GuardianConfig {
+        for url in configFileCandidates() {
             guard FileManager.default.fileExists(atPath: url.path) else { continue }
             do {
                 let data = try Data(contentsOf: url)
@@ -126,13 +152,67 @@ struct GuardianConfig: Codable {
         return .default
     }
 
+    static func normalizeDailyLogFormat(_ raw: String) -> String {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "markdown", "obsidian", "jsonl", "none":
+            return raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        default:
+            return "none"
+        }
+    }
+
+    func updatingUserSettings(
+        language rawLang: String,
+        musicBundleId rawBundleId: String,
+        musicName rawMusicName: String,
+        dailyLogFormat rawFormat: String,
+        obsidianDailyDir rawDailyDir: String
+    ) -> GuardianConfig {
+        var next = self
+        next.language = Self.normalizeLanguage(rawLang)
+
+        let cleanBundle = rawBundleId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if cleanBundle.isEmpty {
+            next.musicAppBundleId = ""
+            next.musicAppName = ""
+        } else if Self.isValidBundleId(cleanBundle) {
+            next.musicAppBundleId = cleanBundle
+            let cleanName = String(Self.stripControlScalars(rawMusicName).trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))
+            next.musicAppName = cleanName.isEmpty ? cleanBundle : cleanName
+        }
+
+        let fmt = Self.normalizeDailyLogFormat(rawFormat)
+        let cleanDir = Self.stripControlScalars(rawDailyDir).trimmingCharacters(in: .whitespacesAndNewlines)
+        if fmt != "none", !cleanDir.isEmpty {
+            let expanded = Self.expand(cleanDir)
+            if Self.isSafeDestination(expanded) {
+                next.dailyLogFormat = fmt
+                next.obsidianDailyDir = cleanDir
+            } else {
+                next.dailyLogFormat = "none"
+                next.obsidianDailyDir = ""
+            }
+        } else {
+            next.dailyLogFormat = "none"
+            next.obsidianDailyDir = ""
+        }
+
+        return next
+    }
+
     static func normalizeLanguage(_ raw: String) -> String {
         let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return lower.hasPrefix("fr") ? "fr" : "en"
     }
 
     static func expand(_ path: String) -> URL {
-        let expanded = (path as NSString).expandingTildeInPath
+        let expanded: String
+        if let envHome = ProcessInfo.processInfo.environment["HOME"], !envHome.isEmpty,
+           (path == "~" || path.hasPrefix("~/")) {
+            expanded = path == "~" ? envHome : envHome + String(path.dropFirst())
+        } else {
+            expanded = (path as NSString).expandingTildeInPath
+        }
         return URL(fileURLWithPath: expanded).standardizedFileURL.resolvingSymlinksInPath()
     }
 
@@ -206,7 +286,7 @@ struct GuardianConfig: Codable {
         if path.hasPrefix("/Library/") && !path.hasPrefix("/Library/Mobile Documents/") {
             return false
         }
-        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath().path
+        let home = expand("~").path
         let sensitiveHome = ["/.ssh", "/.gnupg", "/.aws", "/.zshrc", "/.zprofile", "/.bashrc", "/.bash_profile"]
         if sensitiveHome.contains(where: { path == home + $0 || path.hasPrefix(home + $0 + "/") }) {
             return false

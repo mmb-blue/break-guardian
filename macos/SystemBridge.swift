@@ -4,7 +4,7 @@ import CoreAudio
 import CoreGraphics
 
 final class SystemBridge {
-    private let config: GuardianConfig
+    private(set) var config: GuardianConfig
     private let logger: EventLogger
     private let volumeLock = NSLock()
     private var savedVolumeBeforeDuck: Int?
@@ -50,6 +50,38 @@ final class SystemBridge {
             musicPrefEnabled = newValue
             UserDefaults.standard.set(newValue, forKey: Self.musicPrefKey)
         }
+    }
+
+    func updateConfig(_ nextConfig: GuardianConfig) {
+        self.config = nextConfig
+    }
+
+    static func detectInstalledMusicApps(including current: (bundleId: String, name: String)? = nil) -> [[String: String]] {
+        let candidates: [(bundleId: String, name: String)] = [
+            ("com.spotify.client", "Spotify"),
+            ("com.apple.Music", "Apple Music"),
+            ("io.github.grapedjuice.ytm-rs", "ytm-rs"),
+            ("com.github.th-ch.youtube-music", "YouTube Music"),
+            ("com.tidal.desktop", "Tidal"),
+            ("com.deezer.deezer-desktop", "Deezer"),
+            ("org.videolan.vlc", "VLC")
+        ]
+        var result: [[String: String]] = []
+        var seen = Set<String>()
+        for item in candidates {
+            if NSWorkspace.shared.urlForApplication(withBundleIdentifier: item.bundleId) != nil {
+                result.append(["bundleId": item.bundleId, "name": item.name])
+                seen.insert(item.bundleId)
+            }
+        }
+        if let cur = current {
+            let cleanId = cur.bundleId.trimmingCharacters(in: .whitespacesAndNewlines)
+            if GuardianConfig.isValidBundleId(cleanId), !seen.contains(cleanId) {
+                let cleanName = cur.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                result.append(["bundleId": cleanId, "name": cleanName.isEmpty ? cleanId : cleanName])
+            }
+        }
+        return result
     }
 
     // MARK: - CoreAudio Microphone Detection
@@ -235,12 +267,13 @@ final class SystemBridge {
     }
 
     func toggleMusicPlayPause(wantPlaying: Bool) {
+        let bundleId = config.musicAppBundleId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !bundleId.isEmpty else { return }
         if wantPlaying {
-            let bundleId = config.musicAppBundleId.trimmingCharacters(in: .whitespacesAndNewlines)
-            let isRunning = !bundleId.isEmpty && NSWorkspace.shared.runningApplications.contains {
+            let isRunning = NSWorkspace.shared.runningApplications.contains {
                 $0.bundleIdentifier == bundleId
             }
-            if !isRunning && !bundleId.isEmpty {
+            if !isRunning {
                 openMusicApp(activate: false)
                 DispatchQueue.global().asyncAfter(deadline: .now() + 1.8) { [weak self] in
                     self?.sendMediaCommand(0)
