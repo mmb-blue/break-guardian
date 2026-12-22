@@ -288,6 +288,24 @@ final class QARunner: NSObject, WKNavigationDelegate {
         // Test 5b: Away recovery card stays pinned under collapseIfNotTyping and renders cleanly
         _ = eval("window.BreakGuardianHost.openFromHost(); document.querySelector('[data-minutes=\"25\"]').click(); document.getElementById('btn-start').click();")
         _ = waitUntil(0.4) { self.recorder.last(of: "resize")?["expanded"] as? Bool == false }
+        _ = eval("window.BreakGuardianHost.enterStillThereCheckin(300, 60);")
+        _ = waitUntil(0.5) { self.recorder.last(of: "resize")?["expanded"] as? Bool == true }
+        if let r = recorder.last(of: "resize"),
+           let w = (r["width"] as? NSNumber)?.doubleValue,
+           let h = (r["height"] as? NSNumber)?.doubleValue {
+            window.setFrame(NSRect(x: 0, y: 0, width: w, height: h), display: true)
+            webView.frame = NSRect(x: 0, y: 0, width: w, height: h)
+        }
+        _ = eval("window.BreakGuardianHost.collapseIfNotTyping();")
+        _ = waitUntil(0.15) { false }
+        let stillThereVisible = eval("!document.getElementById('still-there-box').classList.contains('is-hidden')") as? Bool ?? false
+        let stillTherePinned = eval("document.getElementById('island-root').classList.contains('is-expanded')") as? Bool ?? false
+        assert(stillThereVisible && stillTherePinned, "Still There prompt must render visible and stay pinned open")
+        snapshot("qa_10_still_there.png")
+        _ = eval("document.getElementById('btn-still-there-craft').click();")
+        _ = waitUntil(0.3) { self.recorder.last(of: "resize")?["expanded"] as? Bool == false }
+        assert(recorder.count(of: "stillThereCraftMode") >= 1, "Clicking Craft mode button must emit stillThereCraftMode")
+
         _ = eval("window.BreakGuardianHost.enterAwayRecovery(300);")
         _ = waitUntil(0.5) { self.recorder.last(of: "resize")?["expanded"] as? Bool == true }
         if let r = recorder.last(of: "resize"),

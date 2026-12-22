@@ -85,6 +85,11 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     private var activeTargetMinutes: Int = 50
     private var activePhase: String = "sleep"
     private var awayTriggeredForBlock: Bool = false
+    private var stillThereActive: Bool = false
+    private var stillThereStartedAt: Date?
+    private var stillThereIdleAtPrompt: Int = 0
+    private var craftModeForBlock: Bool = false
+    private var idleWatchResetAt: Date = .distantPast
     private var lastMicInUse: Bool = false
     private var lunchPromptLoggedForDay: String = ""
 
@@ -213,6 +218,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     }
 
     private func collapseFromHost() {
+        guard !stillThereActive else { return }
         DispatchQueue.main.async { [weak self] in
             self?.webView.evaluateJavaScript("window.BreakGuardianHost && window.BreakGuardianHost.collapse();", completionHandler: nil)
         }
@@ -309,6 +315,47 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         repositionPanel(animated: false)
     }
 
+    private func resetIdleTracking(clearCraftMode: Bool) {
+        stillThereActive = false
+        stillThereStartedAt = nil
+        stillThereIdleAtPrompt = 0
+        if clearCraftMode {
+            craftModeForBlock = false
+        }
+        idleWatchResetAt = Date()
+    }
+
+    private func triggerAwayFreeze(idleSeconds: Int, reason: String) {
+        guard !awayTriggeredForBlock else { return }
+        awayTriggeredForBlock = true
+        stillThereActive = false
+        stillThereStartedAt = nil
+        stillThereIdleAtPrompt = 0
+        activePhase = "away"
+        bridge.stopMusicAndRestoreVolumeForBreak(musicWasEnabled: true)
+        logger.log(
+            source: .auto,
+            event: "AWAY_FREEZE",
+            mode: "away",
+            details: "idle=\(idleSeconds)s | reason=\(reason) | mic=off"
+        )
+        bridge.updateLiveStatus(
+            phase: "away",
+            intent: activeIntent,
+            targetMinutes: activeTargetMinutes,
+            drinksCount: bridge.currentWaterCount()
+        )
+        DispatchQueue.main.async { [weak self] in
+            self?.webView.callAsyncJavaScript(
+                "window.BreakGuardianHost && window.BreakGuardianHost.enterAwayRecovery(idle);",
+                arguments: ["idle": idleSeconds],
+                in: nil,
+                in: .page,
+                completionHandler: nil
+            )
+        }
+    }
+
     @objc private func systemWillSleep() {
         sleepStartedAt = Date()
         logger.log(source: .system, event: "SYSTEM_SLEEP", mode: activePhase, details: "mac_sleeping")
@@ -320,7 +367,19 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         let slept = Int(max(0, Date().timeIntervalSince(started)))
         logger.log(source: .system, event: "SYSTEM_WAKE", mode: activePhase, details: "slept=\(slept)s")
         guard slept > 0 else { return }
+        if slept > 15 && stillThereActive {
+            resetIdleTracking(clearCraftMode: false)
+        }
         DispatchQueue.main.async { [weak self] in
+            if slept > 15 {
+                self?.webView.callAsyncJavaScript(
+                    "window.BreakGuardianHost && window.BreakGuardianHost.dismissStillThereCheckin();",
+                    arguments: [:],
+                    in: nil,
+                    in: .page,
+                    completionHandler: nil
+                )
+            }
             self?.webView.callAsyncJavaScript(
                 "window.BreakGuardianHost && window.BreakGuardianHost.adjustForSystemSleep(slept);",
                 arguments: ["slept": slept],
@@ -401,30 +460,52 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             }
             let isFocusPhase = ["focus", "stretch", "overtime"].contains(self.activePhase)
 
-            if isFocusPhase && !inMeeting && !self.awayTriggeredForBlock {
-                let idle = self.bridge.idleSeconds()
-                if idle >= TimeInterval(self.config.idlePauseSeconds) {
-                    self.awayTriggeredForBlock = true
-                    self.activePhase = "away"
-                    self.bridge.stopMusicAndRestoreVolumeForBreak(musicWasEnabled: true)
-                    let idleInt = Int(idle)
-                    self.logger.log(source: .auto, event: "AWAY_FREEZE", mode: "away", details: "idle=\(idleInt)s | mic=off")
-                    self.bridge.updateLiveStatus(
-                        phase: "away",
-                        intent: self.activeIntent,
-                        targetMinutes: self.activeTargetMinutes,
-                        drinksCount: self.bridge.currentWaterCount()
-                    )
+            if isFocusPhase {
+                if inMeeting && self.stillThereActive {
+                    self.resetIdleTracking(clearCraftMode: false)
+                    self.logger.log(source: .auto, event: "STILL_THERE_AUTO_MIC", mode: self.activePhase, details: "mic_active_cancelled_prompt")
                     DispatchQueue.main.async {
                         self.webView.callAsyncJavaScript(
-                            "window.BreakGuardianHost && window.BreakGuardianHost.enterAwayRecovery(idle);",
-                            arguments: ["idle": idleInt],
+                            "window.BreakGuardianHost && window.BreakGuardianHost.dismissStillThereCheckin();",
+                            arguments: [:],
                             in: nil,
                             in: .page,
                             completionHandler: nil
                         )
                     }
-                    return
+                } else if self.stillThereActive, let started = self.stillThereStartedAt {
+                    let elapsedSincePrompt = Date().timeIntervalSince(started)
+                    if elapsedSincePrompt >= TimeInterval(self.config.stillThereCountdownSeconds + 2) {
+                        let totalIdle = self.stillThereIdleAtPrompt + Int(elapsedSincePrompt)
+                        self.triggerAwayFreeze(idleSeconds: totalIdle, reason: "still_there_timeout")
+                        return
+                    }
+                } else if !inMeeting && !self.awayTriggeredForBlock && !self.craftModeForBlock {
+                    let rawIdle = self.bridge.idleSeconds()
+                    let sinceReset = Date().timeIntervalSince(self.idleWatchResetAt)
+                    let effectiveIdle = min(rawIdle, max(0, sinceReset))
+                    if effectiveIdle >= TimeInterval(self.config.idlePauseSeconds) {
+                        self.stillThereActive = true
+                        self.stillThereStartedAt = Date()
+                        self.stillThereIdleAtPrompt = Int(effectiveIdle)
+                        let countdown = self.config.stillThereCountdownSeconds
+                        self.logger.log(
+                            source: .auto,
+                            event: "STILL_THERE_PROMPT",
+                            mode: self.activePhase,
+                            details: "idle=\(self.stillThereIdleAtPrompt)s | countdown=\(countdown)s"
+                        )
+                        self.bridge.playStillThereChime()
+                        DispatchQueue.main.async {
+                            self.webView.callAsyncJavaScript(
+                                "window.BreakGuardianHost && window.BreakGuardianHost.enterStillThereCheckin(idle, countdown);",
+                                arguments: ["idle": self.stillThereIdleAtPrompt, "countdown": countdown],
+                                in: nil,
+                                in: .page,
+                                completionHandler: nil
+                            )
+                        }
+                    }
                 }
             }
 
@@ -449,6 +530,8 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 "musicAppName": self.config.musicAppName,
                 "hasMusicApp": !self.config.musicAppBundleId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 "preSignalMinutes": self.config.preSignalMinutes,
+                "stillThereCountdownSeconds": self.config.stillThereCountdownSeconds,
+                "craftModeForBlock": self.craftModeForBlock,
                 "companionOut": self.companion.isVisible,
                 "inMeeting": self.bridge.isMicrophoneInUse(),
                 "screenLabel": self.screenLabel(),
@@ -533,6 +616,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             activeIntent = intent
             activePhase = "focus"
             awayTriggeredForBlock = false
+            resetIdleTracking(clearCraftMode: true)
             let intentDesc = intent.trimmingCharacters(in: .whitespacesAndNewlines)
             logger.log(
                 source: .user,
@@ -557,6 +641,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             activeIntent = intent
             activeTargetMinutes = mins
             awayTriggeredForBlock = false
+            resetIdleTracking(clearCraftMode: true)
             logger.log(source: .user, event: "AWAY_RESUME", mode: phase, details: "target=\(mins)m")
             bridge.updateLiveStatus(
                 phase: phase,
@@ -592,6 +677,25 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 drinksCount: bridge.currentWaterCount()
             )
 
+        case "stillThereContinue":
+            let remaining = max(0, body["remaining"] as? Int ?? 0)
+            resetIdleTracking(clearCraftMode: false)
+            logger.log(source: .user, event: "STILL_THERE_OK", mode: activePhase, details: "action=continue | countdown_left=\(remaining)s")
+
+        case "stillThereCraftMode":
+            resetIdleTracking(clearCraftMode: false)
+            craftModeForBlock = true
+            logger.log(source: .user, event: "CRAFT_MODE_ON", mode: activePhase, details: "idle_check=off_for_block")
+            pushHostState(triggerLunch: false)
+
+        case "stillTherePauseNow", "stillThereExpired":
+            let extra = stillThereStartedAt.map { Int(max(0, Date().timeIntervalSince($0))) } ?? 0
+            let totalIdle = max(config.idlePauseSeconds, stillThereIdleAtPrompt + extra)
+            triggerAwayFreeze(
+                idleSeconds: totalIdle,
+                reason: type == "stillThereExpired" ? "still_there_expired" : "user_paused"
+            )
+
         case "stopForBreak":
             let musicWasEnabled = body["musicWasEnabled"] as? Bool ?? false
             bridge.stopMusicAndRestoreVolumeForBreak(musicWasEnabled: musicWasEnabled)
@@ -602,6 +706,8 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         case "cancelBlock":
             activePhase = "sleep"
             activeIntent = ""
+            awayTriggeredForBlock = false
+            resetIdleTracking(clearCraftMode: true)
             logger.log(source: .user, event: "CANCEL_BLOCK", mode: "sleep", details: "returned_to_sleep")
             bridge.restoreVolumeOnly()
             bridge.updateLiveStatus(
@@ -612,6 +718,8 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             )
 
         case "completeInterstitial":
+            awayTriggeredForBlock = false
+            resetIdleTracking(clearCraftMode: true)
             let save = body["save"] as? Bool ?? false
             let mins = min(1440, max(0, body["minutes"] as? Int ?? activeTargetMinutes))
             let note = String((body["note"] as? String ?? "").prefix(400))
@@ -627,6 +735,8 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             }
 
         case "startPause":
+            awayTriggeredForBlock = false
+            resetIdleTracking(clearCraftMode: true)
             let pIntent = String((body["intent"] as? String ?? "").prefix(240))
             activePhase = "pause"
             activeIntent = pIntent
@@ -649,6 +759,8 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             bridge.playGentlePauseChime()
 
         case "goToSleep":
+            awayTriggeredForBlock = false
+            resetIdleTracking(clearCraftMode: true)
             activePhase = "sleep"
             activeIntent = ""
             logger.log(source: .user, event: "GO_TO_SLEEP", mode: "sleep", details: "idle_ready")
@@ -660,6 +772,8 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             )
 
         case "lunchDone":
+            awayTriggeredForBlock = false
+            resetIdleTracking(clearCraftMode: true)
             logger.log(source: .user, event: "LUNCH_BREAK", mode: "lunch", details: "lunch_started")
             bridge.markLunchDone()
 

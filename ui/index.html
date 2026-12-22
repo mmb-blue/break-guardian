@@ -111,12 +111,31 @@
             <div id="progress-fill" class="progress-fill"></div>
           </div>
 
-          <div class="quick-controls">
-            <button id="btn-music-toggle-live" class="chip-btn" type="button">Pause music</button>
-            <button id="btn-cancel-block" class="chip-btn chip-muted" type="button" data-i18n="cancelBtn" data-i18n-title="cancelTitle" title="Cancel without logging">Cancel</button>
+          <div id="active-controls" class="panel-section">
+            <div class="quick-controls">
+              <button id="btn-music-toggle-live" class="chip-btn" type="button">Pause music</button>
+              <button id="btn-cancel-block" class="chip-btn chip-muted" type="button" data-i18n="cancelBtn" data-i18n-title="cancelTitle" title="Cancel without logging">Cancel</button>
+            </div>
+
+            <button id="btn-finish" class="primary-btn primary-warm" type="button" data-i18n="finishBtn">Finish -> Break</button>
           </div>
 
-          <button id="btn-finish" class="primary-btn primary-warm" type="button" data-i18n="finishBtn">Finish -> Break</button>
+          <div id="still-there-box" class="still-there-box is-hidden">
+            <div class="still-there-head">
+              <span id="still-there-title" class="still-there-title" data-i18n="stillTherePromptTitle">Still there?</span>
+              <span id="still-there-timer" class="still-there-timer">01:00</span>
+            </div>
+            <p id="still-there-copy" class="still-there-copy">No keyboard or mouse activity for 5 min — crafting offline?</p>
+            <div class="progress-track still-there-track">
+              <div id="still-there-fill" class="still-there-fill"></div>
+            </div>
+            <button id="btn-still-there-continue" class="primary-btn" type="button" data-i18n="stillThereContinueBtn">Yes, still here</button>
+            <div class="quick-controls">
+              <button id="btn-still-there-craft" class="chip-btn" type="button" data-i18n="stillThereCraftBtn">Craft mode (this block)</button>
+              <button id="btn-still-there-pause" class="chip-btn chip-muted" type="button" data-i18n="stillTherePauseBtn">Pause</button>
+            </div>
+          </div>
+
           <button id="btn-eat-active" class="carrot-btn is-hidden" type="button" data-i18n="eatBtn">Lunch break</button>
         </section>
 

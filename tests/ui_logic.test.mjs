@@ -523,3 +523,88 @@ test("EN/FR language config switches pill, badges & placeholders cleanly", () =>
   assert.equal(getEl("card-state-badge").textContent, "Lapin au repos");
   assert.equal(getEl("btn-start").textContent, "Démarrer le bloc");
 });
+
+test("Netflix Still There check-in supports continue, craft mode, and countdown expiry", () => {
+  const posted = [];
+  const intervals = [];
+  let fakeNow = 1_700_000_000_000;
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, createFakeElement(id));
+    return elements.get(id);
+  };
+  const pillSprite = createFakeElement("pill-bunny-sprite");
+  let createdCount = 0;
+
+  const DateShim = class extends Date {
+    constructor(...args) { super(args.length ? args[0] : fakeNow); }
+    static now() { return fakeNow; }
+  };
+
+  const ctx = vm.createContext({
+    window: { webkit: { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } } },
+    document: {
+      activeElement: null,
+      documentElement: { lang: "en" },
+      body: createFakeElement("body"),
+      createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
+      getElementById: getEl,
+      querySelectorAll() { return []; }
+    },
+    Date: DateShim,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    Math, parseInt, Number, Boolean, String, Array, Object
+  });
+  ctx.window = ctx;
+  ctx.window.webkit = { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } };
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx);
+  ctx.BreakGuardianHost.applyHostState({ language: "fr" });
+
+  // Start 50m focus block
+  getEl("btn-start").click();
+  const tick1s = intervals.find((i) => i.ms === 1000).fn;
+
+  // Trigger Still There? after 5m idle with 60s countdown
+  ctx.BreakGuardianHost.enterStillThereCheckin(300, 60);
+  assert.equal(getEl("still-there-box").classList.contains("is-hidden"), false);
+  assert.equal(getEl("active-controls").classList.contains("is-hidden"), true);
+  assert.equal(getEl("still-there-timer").textContent, "01:00");
+  assert.equal(getEl("card-state-badge").textContent, "Toujours là ?");
+
+  // Cannot accidentally collapse on hover-out or click-outside while prompt is active
+  ctx.BreakGuardianHost.collapseIfNotTyping();
+  ctx.BreakGuardianHost.collapse();
+  assert.equal(getEl("island-root").classList.contains("is-expanded"), true);
+
+  // Advance 15s and click Continue -> resets prompt cleanly
+  fakeNow += 15_000;
+  tick1s();
+  assert.equal(getEl("still-there-timer").textContent, "00:45");
+  getEl("btn-still-there-continue").click();
+  const contMsg = posted.find((m) => m.type === "stillThereContinue");
+  assert.ok(contMsg);
+  assert.equal(contMsg.remaining, 45);
+  assert.equal(getEl("still-there-box").classList.contains("is-hidden"), true);
+  assert.equal(getEl("island-root").classList.contains("is-expanded"), false);
+
+  // Trigger again and enable Craft Mode (this block)
+  ctx.BreakGuardianHost.enterStillThereCheckin(300, 60);
+  getEl("btn-still-there-craft").click();
+  assert.equal(posted.some((m) => m.type === "stillThereCraftMode"), true);
+  assert.equal(getEl("card-state-badge").textContent, "Focus · Mode craft");
+
+  // Countdown expiry emits stillThereExpired strictly ONCE
+  ctx.BreakGuardianHost.enterStillThereCheckin(300, 15);
+  posted.length = 0;
+  fakeNow += 16_000;
+  tick1s();
+  tick1s();
+  assert.equal(posted.filter((m) => m.type === "stillThereExpired").length, 1);
+});

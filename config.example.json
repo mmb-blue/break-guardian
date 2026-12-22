@@ -10,6 +10,7 @@
   "music_app_name": "Music",
   "pre_signal_minutes": 5,
   "idle_pause_seconds": 300,
+  "still_there_countdown_seconds": 60,
   "landing_volume_ratio": 0.55,
   "lunch_prompt_hour": 13,
   "lunch_prompt_minute": 0

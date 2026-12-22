@@ -38,6 +38,11 @@
   const activeTimer = document.getElementById("active-timer");
   const activeIntent = document.getElementById("active-intent");
   const progressFill = document.getElementById("progress-fill");
+  const activeControls = document.getElementById("active-controls");
+  const stillThereBox = document.getElementById("still-there-box");
+  const stillThereTimer = document.getElementById("still-there-timer");
+  const stillThereCopy = document.getElementById("still-there-copy");
+  const stillThereFill = document.getElementById("still-there-fill");
   const btnMusicToggleLive = document.getElementById("btn-music-toggle-live");
 
   const summaryDuration = document.getElementById("summary-duration");
@@ -95,6 +100,14 @@
     lunchDoneToday: false,
     pinnedByRecovery: false,
 
+    stillThereActive: false,
+    stillThereIdleMinutes: 5,
+    stillThereTotalSeconds: 60,
+    stillThereRemainingSeconds: 60,
+    stillTherePromptStartMs: 0,
+    stillThereExpiredSent: false,
+    craftModeForBlock: false,
+
     blockStartMs: 0,
     targetSeconds: 3000,
     elapsedSeconds: 0,
@@ -123,6 +136,15 @@
   function isAnyInputFocused() {
     const active = document.activeElement;
     return active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+  }
+
+  function isPinnedOpen() {
+    return state.pinnedByRecovery || state.stillThereActive;
+  }
+
+  function clearStillThereState() {
+    state.stillThereActive = false;
+    state.stillThereExpiredSent = false;
   }
 
   const nookWrapper = document.getElementById("nook-wrapper");
@@ -266,15 +288,22 @@
       pillText.textContent = tr("pillPause", { mmss: formatMMSS(state.pauseElapsedSeconds), suffix });
     } else if (state.phase === "overtime") {
       const overMin = Math.max(1, Math.floor((state.elapsedSeconds - state.targetSeconds) / 60));
-      pillText.textContent = `${state.inMeeting ? tr("pillMicPrefix") : ""}+${overMin}m`;
+      pillText.textContent = state.stillThereActive
+        ? tr("pillStillThere", { sec: state.stillThereRemainingSeconds })
+        : `${state.inMeeting ? tr("pillMicPrefix") : ""}+${overMin}m`;
     } else {
       const rem = Math.max(0, state.targetSeconds - state.elapsedSeconds);
-      pillText.textContent = state.inMeeting ? `${tr("pillMicPrefix")}${formatMMSS(rem)}` : formatMMSS(rem);
+      pillText.textContent = state.stillThereActive
+        ? tr("pillStillThere", { sec: state.stillThereRemainingSeconds })
+        : (state.inMeeting ? `${tr("pillMicPrefix")}${formatMMSS(rem)}` : formatMMSS(rem));
     }
 
     // Expanded panels
     panelIdle.classList.toggle("is-hidden", state.phase !== "sleep");
-    panelActive.classList.toggle("is-hidden", !["focus", "stretch", "overtime"].includes(state.phase));
+    const inActiveBlock = ["focus", "stretch", "overtime"].includes(state.phase);
+    panelActive.classList.toggle("is-hidden", !inActiveBlock);
+    activeControls.classList.toggle("is-hidden", !inActiveBlock || state.stillThereActive);
+    stillThereBox.classList.toggle("is-hidden", !inActiveBlock || !state.stillThereActive);
     panelInterstitial.classList.toggle("is-hidden", state.phase !== "interstitial");
     panelPause.classList.toggle("is-hidden", state.phase !== "pause");
     panelAway.classList.toggle("is-hidden", state.phase !== "away");
@@ -286,7 +315,7 @@
     // Eat button availability (11:30 - 14:00 unless already eaten)
     const showEat = state.lunchAvailable || isLunchWindowNow();
     btnEatIdle.classList.toggle("is-hidden", !showEat);
-    btnEatActive.classList.toggle("is-hidden", !showEat);
+    btnEatActive.classList.toggle("is-hidden", !showEat || state.stillThereActive);
     btnEatPause.classList.toggle("is-hidden", !showEat);
 
     // Header copy (real product info only, zero emojis)
@@ -294,8 +323,13 @@
       applyIdleModeCopy();
       cardStateBadge.textContent = state.idleChoiceMode === "pause" ? tr("badgeSleepPause") : tr("badgeSleep");
       cardSubtitle.textContent = tr("subSleep");
+    } else if (inActiveBlock && state.stillThereActive) {
+      cardStateBadge.textContent = tr("badgeStillThere");
+      cardSubtitle.textContent = tr("subStillThere", { sec: state.stillThereRemainingSeconds });
     } else if (state.phase === "focus") {
-      cardStateBadge.textContent = state.inMeeting ? tr("badgeFocusMic") : tr("badgeFocus");
+      cardStateBadge.textContent = state.inMeeting
+        ? tr("badgeFocusMic")
+        : (state.craftModeForBlock ? tr("badgeFocusCraft") : tr("badgeFocus"));
       cardSubtitle.textContent = intentInput.value.trim() || `${Math.round(state.targetSeconds / 60)} min`;
     } else if (state.phase === "stretch") {
       cardStateBadge.textContent = tr("badgeStretch");
@@ -335,6 +369,13 @@
       const pct = Math.min(100, (state.elapsedSeconds / Math.max(1, state.targetSeconds)) * 100);
       progressFill.style.width = `${pct}%`;
       btnMusicToggleLive.textContent = state.musicPlaying ? tr("musicQuickLabel") : tr("musicPlayLabel");
+
+      if (state.stillThereActive) {
+        stillThereTimer.textContent = formatMMSS(state.stillThereRemainingSeconds);
+        stillThereCopy.textContent = tr("stillThereCopy", { min: state.stillThereIdleMinutes });
+        const stPct = Math.max(0, Math.min(100, (state.stillThereRemainingSeconds / Math.max(1, state.stillThereTotalSeconds)) * 100));
+        stillThereFill.style.width = `${stPct}%`;
+      }
     }
 
     // Active Pause timer
@@ -381,6 +422,8 @@
     state.landingSignaled = false;
     state.pendingLunchFromFocus = false;
     state.pinnedByRecovery = false;
+    clearStillThereState();
+    state.craftModeForBlock = false;
     state.happyUntil = 0;
     state.phase = "focus";
     state.expanded = false;
@@ -406,6 +449,8 @@
     state.pauseIntent = pauseIntent || "";
     state.pauseMilestoneNotified = false;
     state.pinnedByRecovery = false;
+    clearStillThereState();
+    state.craftModeForBlock = false;
     state.happyUntil = 0;
     state.expanded = false;
 
@@ -427,6 +472,8 @@
 
   function finishBlockToInterstitial(forLunch = false) {
     if (!["focus", "stretch", "overtime"].includes(state.phase)) return;
+    clearStillThereState();
+    state.craftModeForBlock = false;
     state.completedMinutes = Math.max(1, Math.round(state.elapsedSeconds / 60));
     const overMin = Math.max(0, Math.floor((state.elapsedSeconds - state.targetSeconds) / 60));
     summaryDuration.textContent = overMin > 0
@@ -502,10 +549,10 @@
   });
 
   root.addEventListener("mouseleave", () => {
-    if (!state.expanded || state.pinnedByRecovery) return;
+    if (!state.expanded || isPinnedOpen()) return;
     clearTimeout(hoverCloseTimer);
     hoverCloseTimer = setTimeout(() => {
-      if (state.expanded && !state.pinnedByRecovery && !isAnyInputFocused()) {
+      if (state.expanded && !isPinnedOpen() && !isAnyInputFocused()) {
         setExpanded(false);
       }
     }, 280);
@@ -621,11 +668,37 @@
 
   document.getElementById("btn-cancel-block").addEventListener("click", () => {
     if (!["focus", "stretch", "overtime"].includes(state.phase)) return;
+    clearStillThereState();
+    state.craftModeForBlock = false;
     sendToHost({ type: "cancelBlock" });
     resetIdleToFocusMode();
     state.phase = "sleep";
     state.expanded = false;
     render();
+  });
+
+  document.getElementById("btn-still-there-continue").addEventListener("click", () => {
+    if (!state.stillThereActive) return;
+    const rem = state.stillThereRemainingSeconds;
+    clearStillThereState();
+    state.expanded = false;
+    sendToHost({ type: "stillThereContinue", remaining: rem });
+    render();
+  });
+
+  document.getElementById("btn-still-there-craft").addEventListener("click", () => {
+    if (!state.stillThereActive) return;
+    clearStillThereState();
+    state.craftModeForBlock = true;
+    state.expanded = false;
+    sendToHost({ type: "stillThereCraftMode" });
+    render();
+  });
+
+  document.getElementById("btn-still-there-pause").addEventListener("click", () => {
+    if (!state.stillThereActive) return;
+    clearStillThereState();
+    sendToHost({ type: "stillTherePauseNow" });
   });
 
   document.getElementById("btn-finish").addEventListener("click", () => finishBlockToInterstitial(false));
@@ -779,6 +852,15 @@
       state.elapsedSeconds = Math.floor((Date.now() - state.blockStartMs) / 1000);
       const remaining = state.targetSeconds - state.elapsedSeconds;
 
+      if (state.stillThereActive) {
+        const promptElapsed = Math.max(0, Math.floor((Date.now() - state.stillTherePromptStartMs) / 1000));
+        state.stillThereRemainingSeconds = Math.max(0, state.stillThereTotalSeconds - promptElapsed);
+        if (state.stillThereRemainingSeconds === 0 && !state.stillThereExpiredSent) {
+          state.stillThereExpiredSent = true;
+          sendToHost({ type: "stillThereExpired" });
+        }
+      }
+
       if (remaining <= 0 && state.phase !== "overtime") {
         state.phase = "overtime";
         if (!state.landingSignaled) {
@@ -838,6 +920,7 @@
       if (typeof payload.screenLabel === "string") state.screenLabel = payload.screenLabel;
       if (typeof payload.lunchAvailable === "boolean") state.lunchAvailable = payload.lunchAvailable;
       if (typeof payload.lunchDoneToday === "boolean") state.lunchDoneToday = payload.lunchDoneToday;
+      if (typeof payload.craftModeForBlock === "boolean") state.craftModeForBlock = payload.craftModeForBlock;
       if (payload.triggerLunch && state.phase === "sleep" && !isAnyInputFocused()) {
         state.phase = "lunch";
       }
@@ -854,8 +937,27 @@
       }
       render();
     },
+    enterStillThereCheckin(idleSeconds, countdownSeconds) {
+      if (!["focus", "stretch", "overtime"].includes(state.phase)) return;
+      const totalSec = Math.max(15, Number(countdownSeconds) || 60);
+      state.stillThereActive = true;
+      state.stillThereIdleMinutes = Math.max(1, Math.round((Number(idleSeconds) || 300) / 60));
+      state.stillThereTotalSeconds = totalSec;
+      state.stillThereRemainingSeconds = totalSec;
+      state.stillTherePromptStartMs = Date.now();
+      state.stillThereExpiredSent = false;
+      state.expanded = true;
+      render();
+    },
+    dismissStillThereCheckin() {
+      if (!state.stillThereActive) return;
+      clearStillThereState();
+      render();
+    },
     enterAwayRecovery(idleSeconds) {
       if (!["focus", "stretch", "overtime"].includes(state.phase)) return;
+      clearStillThereState();
+      state.craftModeForBlock = false;
       const workedSec = Math.max(60, state.elapsedSeconds - idleSeconds);
       state.awayFrozenElapsed = workedSec;
       state.awayWorkedMinutes = Math.max(1, Math.round(workedSec / 60));
@@ -873,12 +975,13 @@
       render();
     },
     collapseIfNotTyping() {
-      if (state.expanded && !state.pinnedByRecovery && !isAnyInputFocused()) {
+      if (state.expanded && !isPinnedOpen() && !isAnyInputFocused()) {
         state.expanded = false;
         render();
       }
     },
     collapse() {
+      if (state.stillThereActive) return;
       if (state.expanded) {
         if (document.activeElement && document.activeElement.blur) {
           document.activeElement.blur();

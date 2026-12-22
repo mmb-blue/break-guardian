@@ -13,6 +13,7 @@ struct GuardianConfig: Codable {
     var musicAppName: String
     var preSignalMinutes: Int
     var idlePauseSeconds: Int
+    var stillThereCountdownSeconds: Int
     var landingVolumeRatio: Double
     var lunchPromptHour: Int
     var lunchPromptMinute: Int
@@ -29,6 +30,7 @@ struct GuardianConfig: Codable {
         case musicAppName = "music_app_name"
         case preSignalMinutes = "pre_signal_minutes"
         case idlePauseSeconds = "idle_pause_seconds"
+        case stillThereCountdownSeconds = "still_there_countdown_seconds"
         case landingVolumeRatio = "landing_volume_ratio"
         case lunchPromptHour = "lunch_prompt_hour"
         case lunchPromptMinute = "lunch_prompt_minute"
@@ -46,6 +48,7 @@ struct GuardianConfig: Codable {
         musicAppName: "Music",
         preSignalMinutes: 5,
         idlePauseSeconds: 300,
+        stillThereCountdownSeconds: 60,
         landingVolumeRatio: 0.55,
         lunchPromptHour: 13,
         lunchPromptMinute: 0
@@ -63,6 +66,7 @@ struct GuardianConfig: Codable {
         musicAppName: String,
         preSignalMinutes: Int,
         idlePauseSeconds: Int,
+        stillThereCountdownSeconds: Int = 60,
         landingVolumeRatio: Double,
         lunchPromptHour: Int,
         lunchPromptMinute: Int
@@ -78,6 +82,7 @@ struct GuardianConfig: Codable {
         self.musicAppName = musicAppName
         self.preSignalMinutes = preSignalMinutes
         self.idlePauseSeconds = idlePauseSeconds
+        self.stillThereCountdownSeconds = stillThereCountdownSeconds
         self.landingVolumeRatio = landingVolumeRatio
         self.lunchPromptHour = lunchPromptHour
         self.lunchPromptMinute = lunchPromptMinute
@@ -99,6 +104,7 @@ struct GuardianConfig: Codable {
         self.musicAppName = try c.decodeIfPresent(String.self, forKey: .musicAppName) ?? d.musicAppName
         self.preSignalMinutes = max(1, min(30, try c.decodeIfPresent(Int.self, forKey: .preSignalMinutes) ?? d.preSignalMinutes))
         self.idlePauseSeconds = max(30, try c.decodeIfPresent(Int.self, forKey: .idlePauseSeconds) ?? d.idlePauseSeconds)
+        self.stillThereCountdownSeconds = max(15, min(300, try c.decodeIfPresent(Int.self, forKey: .stillThereCountdownSeconds) ?? d.stillThereCountdownSeconds))
         let rawRatio = try c.decodeIfPresent(Double.self, forKey: .landingVolumeRatio) ?? d.landingVolumeRatio
         self.landingVolumeRatio = max(0.1, min(1.0, rawRatio))
         self.lunchPromptHour = max(0, min(23, try c.decodeIfPresent(Int.self, forKey: .lunchPromptHour) ?? d.lunchPromptHour))

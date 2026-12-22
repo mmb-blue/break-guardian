@@ -337,7 +337,24 @@ final class SystemBridge {
         }
     }
 
+    private func resolveSystemSound(_ candidates: [String]) -> NSSound? {
+        for name in candidates {
+            if let sound = NSSound(named: NSSound.Name(name)) {
+                return sound
+            }
+        }
+        return nil
+    }
+
     func playGentlePauseChime() {
+        playGentleChime(doubleSalve: true)
+    }
+
+    func playStillThereChime() {
+        playGentleChime(doubleSalve: false)
+    }
+
+    private func playGentleChime(doubleSalve: Bool) {
         guard !isMicrophoneInUse() else { return }
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
@@ -345,22 +362,30 @@ final class SystemBridge {
             let gen = self.chimeGeneration
             self.activeChimeSounds.forEach { $0.stop() }
             self.activeChimeSounds.removeAll()
-            let first = NSSound(named: NSSound.Name("Glass"))
-                ?? NSSound(named: NSSound.Name("Ping"))
-                ?? NSSound(named: NSSound.Name("Tink"))
-            if let first = first {
-                first.volume = 1.0
-                first.play()
-                self.activeChimeSounds.append(first)
+
+            var schedule: [(TimeInterval, [String])] = [
+                (0.0, ["Glass", "Ping", "Tink"]),
+                (0.38, ["Hero", "Glass", "Ping"])
+            ]
+            if doubleSalve {
+                schedule.append((1.25, ["Glass", "Ping", "Tink"]))
+                schedule.append((1.63, ["Hero", "Glass", "Ping"]))
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) { [weak self] in
-                guard let self = self, self.chimeGeneration == gen, !self.isMicrophoneInUse() else { return }
-                let second = NSSound(named: NSSound.Name("Hero"))
-                    ?? NSSound(named: NSSound.Name("Glass"))
-                if let second = second {
-                    second.volume = 1.0
-                    second.play()
-                    self.activeChimeSounds.append(second)
+
+            for (delay, candidates) in schedule {
+                let playNote = { [weak self] in
+                    guard let self = self,
+                          self.chimeGeneration == gen,
+                          !self.isMicrophoneInUse(),
+                          let sound = self.resolveSystemSound(candidates) else { return }
+                    sound.volume = 1.0
+                    sound.play()
+                    self.activeChimeSounds.append(sound)
+                }
+                if delay == 0 {
+                    playNote()
+                } else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: playNote)
                 }
             }
         }
