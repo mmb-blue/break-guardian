@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-2.3.3}"
+VERSION="${1:-2.3.4}"
 CLEAN_VERSION="${VERSION#v}"
 BUILD_NUMBER="${CLEAN_VERSION//./}"
 if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
@@ -37,6 +37,7 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/BreakGuardian"
 chmod 755 "$APP_DIR/Contents/MacOS/BreakGuardian"
 cp -R "$RES_BUNDLE" "$APP_DIR/Contents/Resources/"
+cp -R "$ROOT_DIR/ui" "$APP_DIR/Contents/Resources/ui"
 
 echo "3/5 Generating AppIcon.icns..."
 ICONSET_DIR="$(mktemp -d /tmp/bg_icon.XXXXXX)/AppIcon.iconset"
@@ -151,7 +152,16 @@ EOF
 echo "4/5 Ad-hoc codesigning & verifying $APP_NAME..."
 codesign --force --deep --sign - "$APP_DIR"
 codesign --verify --deep --strict "$APP_DIR"
-"$APP_DIR/Contents/MacOS/BreakGuardian" --help >/dev/null
+ISOLATED_DIR="$(mktemp -d /tmp/bg_isolated_verify.XXXXXX)"
+cp -R "$APP_DIR" "$ISOLATED_DIR/$APP_NAME"
+DOCTOR_OUT="$("$ISOLATED_DIR/$APP_NAME/Contents/MacOS/BreakGuardian" --doctor)"
+rm -rf "$ISOLATED_DIR"
+echo "$DOCTOR_OUT" | grep -Eq "UI assets +: (/private)?/tmp/bg_isolated_verify" || {
+  echo "❌ Isolated .app failed UI resource bundle resolution:" >&2
+  echo "$DOCTOR_OUT" >&2
+  exit 1
+}
+echo "✅ Isolated .app resolved UI assets inside bundle cleanly"
 
 echo "5/6 Creating universal macOS .dmg installer..."
 DMG_STAGE="$(mktemp -d /tmp/bg_dmg.XXXXXX)"

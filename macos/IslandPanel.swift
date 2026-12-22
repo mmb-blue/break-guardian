@@ -17,9 +17,33 @@ enum LocalWebViewGuard {
         }
     }
 
+    static func uiDirectoryURL() -> URL? {
+        let bundleName = "BreakGuardian_BreakGuardian.bundle"
+        let candidates: [URL?] = [
+            Bundle.main.resourceURL?.appendingPathComponent(bundleName),
+            Bundle.main.bundleURL.appendingPathComponent(bundleName),
+            Bundle.main.resourceURL,
+            Bundle.main.bundleURL
+        ]
+        for case let candidate? in candidates {
+            if let bundle = Bundle(url: candidate),
+               let ui = bundle.url(forResource: "ui", withExtension: nil) {
+                return ui.standardizedFileURL.resolvingSymlinksInPath()
+            }
+            let directUI = candidate.appendingPathComponent("ui")
+            if FileManager.default.fileExists(atPath: directUI.appendingPathComponent("index.html").path) {
+                return directUI.standardizedFileURL.resolvingSymlinksInPath()
+            }
+        }
+        if let mainUI = Bundle.main.url(forResource: "ui", withExtension: nil) {
+            return mainUI.standardizedFileURL.resolvingSymlinksInPath()
+        }
+        return Bundle.module.url(forResource: "ui", withExtension: nil)?.standardizedFileURL.resolvingSymlinksInPath()
+    }
+
     static func isAllowedNavigation(_ url: URL?) -> Bool {
         guard let url = url, url.isFileURL,
-              let uiDir = Bundle.module.url(forResource: "ui", withExtension: nil)?.standardizedFileURL.resolvingSymlinksInPath() else {
+              let uiDir = uiDirectoryURL() else {
             return false
         }
         let targetPath = url.standardizedFileURL.resolvingSymlinksInPath().path
@@ -186,7 +210,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     }
 
     private func loadUI() {
-        if let uiDir = Bundle.module.url(forResource: "ui", withExtension: nil) {
+        if let uiDir = LocalWebViewGuard.uiDirectoryURL() {
             let indexURL = uiDir.appendingPathComponent("index.html")
             webView.loadFileURL(indexURL, allowingReadAccessTo: uiDir)
         }

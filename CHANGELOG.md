@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.3.4 — 2026-12-22
+
+### Fixed
+- **Crash on standalone `.app` launch (`fatalError: unable to find bundle named BreakGuardian_BreakGuardian`):** Added `LocalWebViewGuard.uiDirectoryURL()` resolving UI resources from `Contents/Resources/` (`BreakGuardian_BreakGuardian.bundle` and direct `Contents/Resources/ui`) before touching SwiftPM's `Bundle.module` accessor, and verified isolated `.app` launch in `--doctor` & `scripts/package_app.sh`.
+
 ## v2.3.3 — 2026-12-22
 
 ### Changed

@@ -71,7 +71,7 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
 
     private func loadUI() {
         isLoaded = false
-        if let uiDir = Bundle.module.url(forResource: "ui", withExtension: nil) {
+        if let uiDir = LocalWebViewGuard.uiDirectoryURL() {
             let url = uiDir.appendingPathComponent("companion.html")
             webView.loadFileURL(url, allowingReadAccessTo: uiDir)
         }

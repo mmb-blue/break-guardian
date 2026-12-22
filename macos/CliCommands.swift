@@ -70,6 +70,7 @@ enum CliCommands {
         let dailyExists = cfg.dailyDirURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
         let livePath = cfg.liveFileURL?.path ?? "(disabled)"
         let eventPath = GuardianConfig.expand(cfg.eventLogFile).path
+        let uiPath = LocalWebViewGuard.uiDirectoryURL()?.path ?? "MISSING"
 
         print("""
         Break Guardian Doctor
@@ -77,6 +78,7 @@ enum CliCommands {
         Config file      : \(activeConfigPath)
         Language         : \(cfg.language)
         Timezone         : \(tz.identifier) (\(EventLogger.formatTimestamp(Date(), timeZone: tz)))
+        UI assets        : \(uiPath)
         Music app        : \(cfg.musicAppName.isEmpty ? "(none)" : cfg.musicAppName) -> \(musicInstalled)
         Daily log format : \(cfg.dailyLogFormat)
         Daily log dir    : \(dailyPath)\(cfg.dailyDirURL != nil ? (dailyExists ? " [exists]" : " [missing]") : "")
