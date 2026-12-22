@@ -1,0 +1,16 @@
+{
+  "language": "en",
+  "daily_log_format": "obsidian",
+  "obsidian_daily_dir": "~/Documents/Obsidian/Daily",
+  "obsidian_live_file": "",
+  "water_state_file": "~/.break-guardian/water_state.json",
+  "event_log_file": "~/.break-guardian/events.log",
+  "event_jsonl_file": "",
+  "music_app_bundle_id": "com.apple.Music",
+  "music_app_name": "Music",
+  "pre_signal_minutes": 5,
+  "idle_pause_seconds": 300,
+  "landing_volume_ratio": 0.55,
+  "lunch_prompt_hour": 13,
+  "lunch_prompt_minute": 0
+}

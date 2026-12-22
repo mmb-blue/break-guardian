@@ -1,0 +1,912 @@
+(function () {
+  const isNative = Boolean(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.guardian);
+  if (!isNative) {
+    document.body.classList.add("browser-preview");
+  }
+
+  const root = document.getElementById("island-root");
+  const pillView = document.getElementById("pill-view");
+  const pillText = document.getElementById("pill-text");
+  const pillWaterBtn = document.getElementById("pill-water-btn");
+  const pillWaterCount = document.getElementById("pill-water-count");
+
+  const cardStateBadge = document.getElementById("card-state-badge");
+  const cardSubtitle = document.getElementById("card-subtitle");
+  const cardWaterBtn = document.getElementById("card-water-btn");
+  const cardWaterBadge = document.getElementById("card-water-badge");
+  const footerStatusMeta = document.getElementById("footer-status-meta");
+
+  const panelIdle = document.getElementById("panel-idle");
+  const panelActive = document.getElementById("panel-active");
+  const panelInterstitial = document.getElementById("panel-interstitial");
+  const panelPause = document.getElementById("panel-pause");
+  const panelAway = document.getElementById("panel-away");
+  const panelLunch = document.getElementById("panel-lunch");
+
+  const presetBtns = Array.from(document.querySelectorAll(".preset-btn"));
+  const customMinutesRow = document.getElementById("custom-minutes-row");
+  const customMinutesInput = document.getElementById("custom-minutes-input");
+  const intentInput = document.getElementById("intent-input");
+  const musicToggle = document.getElementById("music-toggle");
+  const musicToggleLabel = document.getElementById("music-toggle-label");
+  const btnStart = document.getElementById("btn-start");
+
+  const btnEatIdle = document.getElementById("btn-eat-idle");
+  const btnEatActive = document.getElementById("btn-eat-active");
+  const btnEatPause = document.getElementById("btn-eat-pause");
+
+  const activeTimer = document.getElementById("active-timer");
+  const activeIntent = document.getElementById("active-intent");
+  const progressFill = document.getElementById("progress-fill");
+  const btnMusicToggleLive = document.getElementById("btn-music-toggle-live");
+
+  const summaryDuration = document.getElementById("summary-duration");
+  const summaryHint = document.getElementById("summary-hint");
+  const interstitialNote = document.getElementById("interstitial-note");
+  const interstitialPauseIntent = document.getElementById("interstitial-pause-intent");
+  const interstitialPauseFields = document.getElementById("interstitial-pause-fields");
+  const interstitialLunchActions = document.getElementById("interstitial-lunch-actions");
+  const pauseCutMusicToggle = document.getElementById("pause-cut-music-toggle");
+
+  const pauseTimer = document.getElementById("pause-timer");
+  const pauseIntentDisplay = document.getElementById("pause-intent-display");
+  const btnPauseMusicToggle = document.getElementById("btn-pause-music-toggle");
+
+  const awaySummaryText = document.getElementById("away-summary-text");
+  const awayNote = document.getElementById("away-note");
+
+  const pillBunnySlot = document.getElementById("pill-bunny-slot");
+  const pillBurrowImg = document.getElementById("pill-burrow-img");
+  const cardView = document.getElementById("card-view");
+  const cardBunnyBtn = document.getElementById("card-bunny-btn");
+  const cardBunnySlot = document.getElementById("card-bunny-slot");
+  const cardBurrowSlot = document.getElementById("card-burrow-slot");
+  const btnOpenMusic = document.getElementById("btn-open-music");
+  const btnOpenMusicInter = document.getElementById("btn-open-music-inter");
+  const pillBunny = window.BreakGuardianBunny.mount(pillBunnySlot);
+  const cardBunny = window.BreakGuardianBunny.mount(cardBunnySlot);
+
+  let hoverCloseTimer = null;
+  let drinkRenderTimer = null;
+  let happyRenderTimer = null;
+
+  const state = {
+    language: "en",
+    phase: "sleep", // sleep | focus | stretch | overtime | interstitial | pause | away | lunch
+    idleChoiceMode: "focus", // focus | pause
+    expanded: false,
+    hovering: false,
+    companionOut: false,
+    drinkingUntil: 0,
+    happyUntil: 0,
+    lastLocalWaterAt: 0,
+    lastLocalMusicAt: 0,
+
+    selectedMinutes: 50,
+    isCustomMode: false,
+    musicEnabled: true,
+    musicPlaying: false,
+    musicAppName: "Music",
+    hasMusicApp: true,
+    inMeeting: false,
+    waterCount: 0,
+    screenLabel: "Main",
+    lunchAvailable: false,
+    lunchDoneToday: false,
+    pinnedByRecovery: false,
+
+    blockStartMs: 0,
+    targetSeconds: 3000,
+    elapsedSeconds: 0,
+    preSignalMinutes: 5,
+    stretchSignaled: false,
+    landingSignaled: false,
+    completedMinutes: 0,
+    pendingLunchFromFocus: false,
+
+    awayWorkedMinutes: 0,
+    awayDurationMinutes: 5,
+    awayFrozenElapsed: 0,
+
+    pauseStartMs: 0,
+    pauseElapsedSeconds: 0,
+    pauseIntent: "",
+    pauseMilestoneNotified: false
+  };
+
+  function sendToHost(payload) {
+    if (isNative) {
+      window.webkit.messageHandlers.guardian.postMessage(payload);
+    }
+  }
+
+  function isAnyInputFocused() {
+    const active = document.activeElement;
+    return active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+  }
+
+  const nookWrapper = document.getElementById("nook-wrapper");
+  let lastSentSizeKey = "";
+
+  function syncWindowSize() {
+    if (!state.expanded) {
+      const key = "256|40|0";
+      if (key === lastSentSizeKey) return;
+      lastSentSizeKey = key;
+      sendToHost({ type: "resize", width: 256, height: 40, expanded: false });
+      return;
+    }
+    const measureAndSend = () => {
+      const h = Math.ceil(root.getBoundingClientRect().height) + 4;
+      const finalH = Math.max(200, h);
+      const key = `360|${finalH}|1`;
+      if (key === lastSentSizeKey) return;
+      lastSentSizeKey = key;
+      sendToHost({ type: "resize", width: 360, height: finalH, expanded: true });
+    };
+    // Measure synchronously after layout reflow so panel expands cleanly with zero rAF stall
+    measureAndSend();
+  }
+
+  function formatMMSS(sec) {
+    const abs = Math.max(0, Math.floor(sec));
+    const m = Math.floor(abs / 60);
+    const s = abs % 60;
+    return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+
+  function isLunchWindowNow() {
+    const now = new Date();
+    const mins = now.getHours() * 60 + now.getMinutes();
+    return mins >= 11 * 60 + 30 && mins < 14 * 60 && !state.lunchDoneToday;
+  }
+
+  function currentBunnyMood({ ignoreHover = false } = {}) {
+    const now = Date.now();
+    if (now < state.drinkingUntil) return "drink";
+    if (now < state.happyUntil) return "happy";
+    if (!ignoreHover && state.hovering) return "listening";
+    if (state.inMeeting && ["focus", "stretch", "overtime"].includes(state.phase)) return "meeting";
+    if (state.phase === "sleep") return "sleep";
+    if (state.phase === "interstitial") return state.pendingLunchFromFocus ? "lunch" : "happy";
+    if (state.phase === "pause") {
+      return state.pauseElapsedSeconds >= 180 ? "pause_ready" : "pause";
+    }
+    return state.phase; // focus | stretch | overtime | away | lunch
+  }
+
+  const i18n = window.BreakGuardianI18N;
+  function tr(key, vars) {
+    return i18n ? i18n.t(state.language, key, vars) : key;
+  }
+
+  function applyIdleModeCopy() {
+    if (state.idleChoiceMode === "pause") {
+      intentInput.placeholder = tr("pauseIntentPlaceholder");
+      musicToggleLabel.textContent = tr("cutMusic");
+      btnStart.textContent = tr("startPauseBtn");
+    } else {
+      intentInput.placeholder = tr("focusIntentPlaceholder");
+      musicToggleLabel.textContent = tr("musicWithBlock");
+      btnStart.textContent = tr("startBlockBtn");
+    }
+  }
+
+  function syncLanguageUI(forceStatic = false) {
+    if (i18n && forceStatic) {
+      i18n.applyStatic(state.language);
+    }
+    applyIdleModeCopy();
+  }
+
+  function resetIdleToFocusMode() {
+    state.idleChoiceMode = "focus";
+    presetBtns.forEach((b) => {
+      b.classList.toggle("is-selected", b.getAttribute("data-minutes") === "50");
+    });
+    state.selectedMinutes = 50;
+    state.isCustomMode = false;
+    customMinutesRow.classList.add("is-hidden");
+    musicToggle.checked = state.musicEnabled;
+    btnStart.classList.remove("primary-pause-cta");
+    applyIdleModeCopy();
+  }
+
+  function render() {
+    nookWrapper.classList.toggle("is-collapsed-mode", !state.expanded);
+    root.classList.toggle("is-collapsed", !state.expanded);
+    root.classList.toggle("is-expanded", state.expanded);
+    pillView.setAttribute("aria-expanded", String(state.expanded));
+    cardView.setAttribute("aria-hidden", String(!state.expanded));
+
+    let visualState = state.phase;
+    if (state.inMeeting && ["focus", "stretch", "overtime"].includes(state.phase)) {
+      visualState = "meeting";
+    } else if (state.phase === "pause" && state.pauseElapsedSeconds >= 180) {
+      visualState = "pause_ready";
+    }
+    root.setAttribute("data-state", visualState);
+
+    const mood = currentBunnyMood();
+    window.BreakGuardianBunny.setMood(pillBunny, mood);
+    window.BreakGuardianBunny.setMood(cardBunny, mood);
+
+    pillBunnySlot.classList.toggle("is-hidden", state.companionOut);
+    pillBurrowImg.classList.toggle("is-hidden", !state.companionOut);
+    cardBunnySlot.classList.toggle("is-hidden", state.companionOut);
+    cardBurrowSlot.classList.toggle("is-hidden", !state.companionOut);
+    cardBunnyBtn.classList.toggle("is-burrow", state.companionOut);
+    const bunnyBtnLabel = state.companionOut ? tr("bunnyRecallTitle") : tr("bunnyPopOutTitle");
+    cardBunnyBtn.setAttribute("title", bunnyBtnLabel);
+    cardBunnyBtn.setAttribute("aria-label", bunnyBtnLabel);
+
+    const musicLabel = `${state.musicAppName} ↗`;
+    const musicTitle = tr("musicOpenTitle", { app: state.musicAppName });
+    btnOpenMusic.textContent = musicLabel;
+    btnOpenMusic.setAttribute("title", musicTitle);
+    btnOpenMusic.classList.toggle("is-hidden", !state.hasMusicApp);
+    btnOpenMusicInter.textContent = musicLabel;
+    btnOpenMusicInter.setAttribute("title", musicTitle);
+    btnOpenMusicInter.classList.toggle("is-hidden", !state.hasMusicApp);
+
+    pillWaterCount.textContent = state.waterCount;
+    cardWaterBadge.textContent = state.waterCount;
+
+    // Collapsed pill text (keep timer visible even when mic is active, zero emojis)
+    if (state.phase === "sleep") {
+      pillText.textContent = state.hovering ? tr("pillWake") : tr("pillSleep");
+    } else if (state.phase === "lunch") {
+      pillText.textContent = tr("pillLunch");
+    } else if (state.phase === "away") {
+      pillText.textContent = tr("pillAway", { min: state.awayWorkedMinutes });
+    } else if (state.phase === "interstitial") {
+      pillText.textContent = state.pendingLunchFromFocus ? tr("pillInterstitialLunch") : tr("pillInterstitial");
+    } else if (state.phase === "pause") {
+      const suffix = state.pauseElapsedSeconds >= 180 ? " ✓" : "";
+      pillText.textContent = tr("pillPause", { mmss: formatMMSS(state.pauseElapsedSeconds), suffix });
+    } else if (state.phase === "overtime") {
+      const overMin = Math.max(1, Math.floor((state.elapsedSeconds - state.targetSeconds) / 60));
+      pillText.textContent = `${state.inMeeting ? tr("pillMicPrefix") : ""}+${overMin}m`;
+    } else {
+      const rem = Math.max(0, state.targetSeconds - state.elapsedSeconds);
+      pillText.textContent = state.inMeeting ? `${tr("pillMicPrefix")}${formatMMSS(rem)}` : formatMMSS(rem);
+    }
+
+    // Expanded panels
+    panelIdle.classList.toggle("is-hidden", state.phase !== "sleep");
+    panelActive.classList.toggle("is-hidden", !["focus", "stretch", "overtime"].includes(state.phase));
+    panelInterstitial.classList.toggle("is-hidden", state.phase !== "interstitial");
+    panelPause.classList.toggle("is-hidden", state.phase !== "pause");
+    panelAway.classList.toggle("is-hidden", state.phase !== "away");
+    panelLunch.classList.toggle("is-hidden", state.phase !== "lunch");
+
+    interstitialPauseFields.classList.toggle("is-hidden", state.pendingLunchFromFocus);
+    interstitialLunchActions.classList.toggle("is-hidden", !state.pendingLunchFromFocus);
+
+    // Eat button availability (11:30 - 14:00 unless already eaten)
+    const showEat = state.lunchAvailable || isLunchWindowNow();
+    btnEatIdle.classList.toggle("is-hidden", !showEat);
+    btnEatActive.classList.toggle("is-hidden", !showEat);
+    btnEatPause.classList.toggle("is-hidden", !showEat);
+
+    // Header copy (real product info only, zero emojis)
+    if (state.phase === "sleep") {
+      applyIdleModeCopy();
+      cardStateBadge.textContent = state.idleChoiceMode === "pause" ? tr("badgeSleepPause") : tr("badgeSleep");
+      cardSubtitle.textContent = tr("subSleep");
+    } else if (state.phase === "focus") {
+      cardStateBadge.textContent = state.inMeeting ? tr("badgeFocusMic") : tr("badgeFocus");
+      cardSubtitle.textContent = intentInput.value.trim() || `${Math.round(state.targetSeconds / 60)} min`;
+    } else if (state.phase === "stretch") {
+      cardStateBadge.textContent = tr("badgeStretch");
+      cardSubtitle.textContent = tr("subStretch");
+    } else if (state.phase === "overtime") {
+      const overSec = Math.max(0, state.elapsedSeconds - state.targetSeconds);
+      cardStateBadge.textContent = tr("badgeOvertime");
+      cardSubtitle.textContent = tr("subOvertime", { mmss: formatMMSS(overSec) });
+    } else if (state.phase === "interstitial") {
+      cardStateBadge.textContent = state.pendingLunchFromFocus ? tr("badgeInterLunch") : tr("badgeInter");
+      cardSubtitle.textContent = state.pendingLunchFromFocus ? tr("subInterLunch") : tr("subInter");
+    } else if (state.phase === "pause") {
+      if (state.pauseElapsedSeconds >= 180) {
+        cardStateBadge.textContent = tr("badgePauseReady");
+        cardSubtitle.textContent = state.pauseIntent || tr("subPauseReady");
+      } else {
+        cardStateBadge.textContent = tr("badgePause");
+        cardSubtitle.textContent = state.pauseIntent || tr("subPause");
+      }
+    } else if (state.phase === "away") {
+      cardStateBadge.textContent = tr("badgeAway");
+      cardSubtitle.textContent = tr("subAway", { min: state.awayDurationMinutes });
+    } else if (state.phase === "lunch") {
+      cardStateBadge.textContent = tr("badgeLunch");
+      cardSubtitle.textContent = tr("subLunch");
+    }
+
+    // Active Focus timer
+    if (["focus", "stretch", "overtime"].includes(state.phase)) {
+      if (state.phase === "overtime") {
+        const overSec = Math.max(0, state.elapsedSeconds - state.targetSeconds);
+        activeTimer.textContent = `+${formatMMSS(overSec)}`;
+      } else {
+        activeTimer.textContent = formatMMSS(Math.max(0, state.targetSeconds - state.elapsedSeconds));
+      }
+      activeIntent.textContent = intentInput.value.trim() || tr("sessionFallback", { min: Math.round(state.targetSeconds / 60) });
+      const pct = Math.min(100, (state.elapsedSeconds / Math.max(1, state.targetSeconds)) * 100);
+      progressFill.style.width = `${pct}%`;
+      btnMusicToggleLive.textContent = state.musicPlaying ? tr("musicQuickLabel") : tr("musicPlayLabel");
+    }
+
+    // Active Pause timer
+    if (state.phase === "pause") {
+      pauseTimer.textContent = formatMMSS(state.pauseElapsedSeconds);
+      pauseIntentDisplay.textContent = state.pauseIntent || tr("pauseFreeFallback");
+      btnPauseMusicToggle.textContent = state.musicPlaying ? tr("musicQuickLabel") : tr("musicPlayLabel");
+    }
+
+    footerStatusMeta.textContent = state.screenLabel;
+    if (state.companionOut) {
+      const companionMood = currentBunnyMood({ ignoreHover: true });
+      sendToHost({ type: "companionSync", mood: companionMood, timer: pillText.textContent });
+    }
+    syncWindowSize();
+  }
+
+  function setExpanded(next) {
+    state.expanded = next;
+    render();
+  }
+
+  function triggerDrink() {
+    state.waterCount += 1;
+    state.lastLocalWaterAt = Date.now();
+    state.drinkingUntil = Date.now() + 2400;
+    sendToHost({ type: "drink", count: state.waterCount });
+    render();
+    clearTimeout(drinkRenderTimer);
+    drinkRenderTimer = setTimeout(render, 2450);
+  }
+
+  function startFocusBlock() {
+    const rawCustom = parseInt(customMinutesInput.value, 10);
+    const mins = state.isCustomMode
+      ? (Number.isFinite(rawCustom) ? Math.max(1, Math.min(180, rawCustom)) : 35)
+      : state.selectedMinutes;
+    if (state.isCustomMode) customMinutesInput.value = String(mins);
+
+    state.targetSeconds = mins * 60;
+    state.elapsedSeconds = 0;
+    state.blockStartMs = Date.now();
+    state.stretchSignaled = false;
+    state.landingSignaled = false;
+    state.pendingLunchFromFocus = false;
+    state.pinnedByRecovery = false;
+    state.happyUntil = 0;
+    state.phase = "focus";
+    state.expanded = false;
+
+    const intent = intentInput.value.trim();
+    if (state.musicEnabled) {
+      state.musicPlaying = true;
+      state.lastLocalMusicAt = Date.now();
+    }
+    sendToHost({
+      type: "startBlock",
+      minutes: mins,
+      intent,
+      musicEnabled: state.musicEnabled
+    });
+    render();
+  }
+
+  function startPauseSession({ pauseIntent, cutMusic }) {
+    state.phase = "pause";
+    state.pauseStartMs = Date.now();
+    state.pauseElapsedSeconds = 0;
+    state.pauseIntent = pauseIntent || "";
+    state.pauseMilestoneNotified = false;
+    state.pinnedByRecovery = false;
+    state.happyUntil = 0;
+    state.expanded = false;
+
+    if (cutMusic) {
+      const hadMusic = state.musicEnabled || state.musicPlaying;
+      state.musicPlaying = false;
+      state.lastLocalMusicAt = Date.now();
+      sendToHost({ type: "stopForBreak", musicWasEnabled: hadMusic });
+    } else {
+      sendToHost({ type: "restoreVolumeOnly" });
+    }
+
+    sendToHost({
+      type: "startPause",
+      intent: state.pauseIntent
+    });
+    render();
+  }
+
+  function finishBlockToInterstitial(forLunch = false) {
+    if (!["focus", "stretch", "overtime"].includes(state.phase)) return;
+    state.completedMinutes = Math.max(1, Math.round(state.elapsedSeconds / 60));
+    const overMin = Math.max(0, Math.floor((state.elapsedSeconds - state.targetSeconds) / 60));
+    summaryDuration.textContent = overMin > 0
+      ? tr("summaryOver", { total: state.completedMinutes, over: overMin })
+      : tr("summarySimple", { total: state.completedMinutes });
+    summaryHint.textContent = forLunch ? tr("summaryHintLunch") : tr("summaryHintDone");
+
+    state.pendingLunchFromFocus = forLunch;
+    state.pinnedByRecovery = true;
+    interstitialNote.value = intentInput.value.trim();
+    interstitialPauseIntent.value = "";
+    pauseCutMusicToggle.checked = true;
+
+    if (forLunch) {
+      const hadMusic = state.musicEnabled || state.musicPlaying;
+      state.musicPlaying = false;
+      state.lastLocalMusicAt = Date.now();
+      sendToHost({ type: "stopForBreak", musicWasEnabled: hadMusic });
+    } else {
+      sendToHost({ type: "restoreVolumeOnly" });
+    }
+
+    state.phase = "interstitial";
+    state.expanded = true;
+    render();
+  }
+
+  function completeLunchAndSleep(saveLog) {
+    if (state.phase === "sleep") return;
+    const focusNote = saveLog ? interstitialNote.value.trim() : "";
+    if (state.pendingLunchFromFocus && saveLog) {
+      sendToHost({
+        type: "completeInterstitial",
+        save: true,
+        minutes: state.completedMinutes,
+        note: focusNote
+      });
+    }
+    state.lunchDoneToday = true;
+    state.lunchAvailable = false;
+    state.pendingLunchFromFocus = false;
+    state.pinnedByRecovery = false;
+    const hadMusic = state.musicEnabled || state.musicPlaying;
+    state.musicPlaying = false;
+    state.lastLocalMusicAt = Date.now();
+
+    intentInput.value = "";
+    interstitialNote.value = "";
+    resetIdleToFocusMode();
+    sendToHost({ type: "stopForBreak", musicWasEnabled: hadMusic });
+    sendToHost({ type: "lunchDone" });
+    sendToHost({ type: "goToSleep" });
+
+    state.phase = "sleep";
+    state.happyUntil = Date.now() + 2000;
+    state.expanded = false;
+    render();
+    clearTimeout(happyRenderTimer);
+    happyRenderTimer = setTimeout(render, 2050);
+  }
+
+  function handleEatClick() {
+    if (["focus", "stretch", "overtime"].includes(state.phase)) {
+      finishBlockToInterstitial(true);
+      return;
+    }
+    completeLunchAndSleep(false);
+  }
+
+  // Proximity wake & magnetic pull are driven by AppKit; root.mouseleave keeps fallback collapse
+  root.addEventListener("mouseenter", () => {
+    clearTimeout(hoverCloseTimer);
+  });
+
+  root.addEventListener("mouseleave", () => {
+    if (!state.expanded || state.pinnedByRecovery) return;
+    clearTimeout(hoverCloseTimer);
+    hoverCloseTimer = setTimeout(() => {
+      if (state.expanded && !state.pinnedByRecovery && !isAnyInputFocused()) {
+        setExpanded(false);
+      }
+    }, 280);
+  });
+
+  // Fallback click or keyboard Enter/Space on pill opens immediately
+  pillView.addEventListener("click", () => {
+    state.hovering = false;
+    setExpanded(true);
+  });
+
+  pillView.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      state.hovering = false;
+      setExpanded(true);
+    }
+  });
+
+  if (typeof document.addEventListener === "function") {
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && state.expanded) {
+        window.BreakGuardianHost.collapse();
+      }
+    });
+  }
+
+  pillView.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    sendToHost({ type: "switchScreen" });
+  });
+
+  document.getElementById("btn-switch-screen").addEventListener("click", () => {
+    sendToHost({ type: "switchScreen" });
+  });
+
+  cardBunnyBtn.addEventListener("click", () => {
+    state.companionOut = !state.companionOut;
+    const mood = currentBunnyMood({ ignoreHover: true });
+    sendToHost({ type: "toggleCompanion", out: state.companionOut, mood, timer: pillText.textContent });
+    render();
+  });
+
+  pillWaterBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    triggerDrink();
+  });
+  cardWaterBtn.addEventListener("click", triggerDrink);
+
+  // Idle preset switching (Focus modes vs Direct Pause mode)
+  presetBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      presetBtns.forEach((b) => b.classList.remove("is-selected"));
+      btn.classList.add("is-selected");
+      const mode = btn.getAttribute("data-mode");
+      const val = btn.getAttribute("data-minutes");
+
+      if (mode === "pause") {
+        state.idleChoiceMode = "pause";
+        state.isCustomMode = false;
+        customMinutesRow.classList.add("is-hidden");
+        musicToggle.checked = false;
+        btnStart.classList.add("primary-pause-cta");
+        applyIdleModeCopy();
+      } else {
+        state.idleChoiceMode = "focus";
+        musicToggle.checked = state.musicEnabled;
+        btnStart.classList.remove("primary-pause-cta");
+        applyIdleModeCopy();
+        if (val === "custom") {
+          state.isCustomMode = true;
+          customMinutesRow.classList.remove("is-hidden");
+        } else {
+          state.isCustomMode = false;
+          state.selectedMinutes = parseInt(val, 10);
+          customMinutesRow.classList.add("is-hidden");
+        }
+      }
+      render();
+    });
+  });
+
+  musicToggle.addEventListener("change", () => {
+    if (state.idleChoiceMode === "focus") {
+      state.musicEnabled = musicToggle.checked;
+      sendToHost({ type: "setMusicPref", enabled: state.musicEnabled });
+    }
+  });
+
+  document.getElementById("btn-open-music").addEventListener("click", () => sendToHost({ type: "openMusicApp" }));
+  document.getElementById("btn-open-music-inter").addEventListener("click", () => sendToHost({ type: "openMusicApp" }));
+
+  btnStart.addEventListener("click", () => {
+    if (state.idleChoiceMode === "pause") {
+      const pIntent = intentInput.value.trim();
+      const cutMusic = musicToggle.checked;
+      intentInput.value = "";
+      startPauseSession({ pauseIntent: pIntent, cutMusic });
+    } else {
+      startFocusBlock();
+    }
+  });
+
+  function toggleLiveMusic() {
+    state.musicPlaying = !state.musicPlaying;
+    state.lastLocalMusicAt = Date.now();
+    sendToHost({ type: "toggleMusic", playing: state.musicPlaying });
+    render();
+  }
+
+  btnMusicToggleLive.addEventListener("click", toggleLiveMusic);
+  btnPauseMusicToggle.addEventListener("click", toggleLiveMusic);
+
+  document.getElementById("btn-cancel-block").addEventListener("click", () => {
+    if (!["focus", "stretch", "overtime"].includes(state.phase)) return;
+    sendToHost({ type: "cancelBlock" });
+    resetIdleToFocusMode();
+    state.phase = "sleep";
+    state.expanded = false;
+    render();
+  });
+
+  document.getElementById("btn-finish").addEventListener("click", () => finishBlockToInterstitial(false));
+
+  document.getElementById("btn-launch-pause").addEventListener("click", () => {
+    if (state.phase !== "interstitial") return;
+    const focusNote = interstitialNote.value.trim();
+    const pIntent = interstitialPauseIntent.value.trim();
+    const cutMusic = pauseCutMusicToggle.checked;
+
+    sendToHost({
+      type: "completeInterstitial",
+      save: true,
+      minutes: state.completedMinutes,
+      note: focusNote
+    });
+
+    intentInput.value = "";
+    interstitialNote.value = "";
+    interstitialPauseIntent.value = "";
+    startPauseSession({ pauseIntent: pIntent, cutMusic });
+  });
+
+  document.getElementById("btn-sleep-instead").addEventListener("click", () => {
+    if (state.phase !== "interstitial") return;
+    const focusNote = interstitialNote.value.trim();
+    sendToHost({
+      type: "completeInterstitial",
+      save: Boolean(focusNote),
+      minutes: state.completedMinutes,
+      note: focusNote
+    });
+    if (pauseCutMusicToggle.checked) {
+      const hadMusic = state.musicEnabled || state.musicPlaying;
+      state.musicPlaying = false;
+      state.lastLocalMusicAt = Date.now();
+      sendToHost({ type: "stopForBreak", musicWasEnabled: hadMusic });
+    } else {
+      sendToHost({ type: "restoreVolumeOnly" });
+    }
+    intentInput.value = "";
+    interstitialNote.value = "";
+    interstitialPauseIntent.value = "";
+    state.pinnedByRecovery = false;
+    resetIdleToFocusMode();
+    state.phase = "sleep";
+    state.happyUntil = Date.now() + 1800;
+    state.expanded = false;
+    sendToHost({ type: "goToSleep" });
+    render();
+    clearTimeout(happyRenderTimer);
+    happyRenderTimer = setTimeout(render, 1850);
+  });
+
+  document.getElementById("btn-lunch-save-log").addEventListener("click", () => completeLunchAndSleep(true));
+  document.getElementById("btn-lunch-skip-log").addEventListener("click", () => completeLunchAndSleep(false));
+
+  document.getElementById("btn-resume-focus").addEventListener("click", () => {
+    state.phase = "sleep";
+    resetIdleToFocusMode();
+    state.expanded = true;
+    render();
+  });
+
+  document.getElementById("btn-pause-sleep").addEventListener("click", () => {
+    if (state.phase !== "pause") return;
+    resetIdleToFocusMode();
+    state.phase = "sleep";
+    state.expanded = false;
+    sendToHost({ type: "goToSleep" });
+    render();
+  });
+
+  // Away recovery actions
+  document.getElementById("btn-away-save").addEventListener("click", () => {
+    if (state.phase !== "away") return;
+    const note = awayNote.value.trim();
+    sendToHost({
+      type: "completeInterstitial",
+      save: true,
+      minutes: state.awayWorkedMinutes,
+      note
+    });
+    awayNote.value = "";
+    intentInput.value = "";
+    startPauseSession({ pauseIntent: "", cutMusic: state.musicEnabled || state.musicPlaying });
+  });
+
+  document.getElementById("btn-away-resume").addEventListener("click", () => {
+    if (state.phase !== "away") return;
+    state.pinnedByRecovery = false;
+    state.blockStartMs = Date.now() - state.awayFrozenElapsed * 1000;
+    state.elapsedSeconds = state.awayFrozenElapsed;
+    const rem = state.targetSeconds - state.elapsedSeconds;
+    state.phase = rem <= 0 ? "overtime" : (rem <= state.preSignalMinutes * 60 ? "stretch" : "focus");
+    state.stretchSignaled = state.phase === "stretch" || state.phase === "overtime";
+    state.landingSignaled = state.phase === "overtime";
+    state.expanded = false;
+    sendToHost({
+      type: "resumeAfterAway",
+      phase: state.phase,
+      intent: intentInput.value.trim(),
+      minutes: Math.round(state.targetSeconds / 60)
+    });
+    render();
+  });
+
+  document.getElementById("btn-away-cancel").addEventListener("click", () => {
+    if (state.phase !== "away") return;
+    awayNote.value = "";
+    intentInput.value = "";
+    state.pinnedByRecovery = false;
+    resetIdleToFocusMode();
+    state.phase = "sleep";
+    state.expanded = false;
+    sendToHost({ type: "cancelBlock" });
+    render();
+  });
+
+  btnEatIdle.addEventListener("click", handleEatClick);
+  btnEatActive.addEventListener("click", handleEatClick);
+  btnEatPause.addEventListener("click", handleEatClick);
+  document.getElementById("btn-lunch-done").addEventListener("click", handleEatClick);
+
+  document.getElementById("btn-lunch-later").addEventListener("click", () => {
+    sendToHost({ type: "lunchSnooze" });
+    state.phase = "sleep";
+    state.expanded = false;
+    render();
+  });
+
+  customMinutesInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") btnStart.click();
+  });
+  intentInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") btnStart.click();
+  });
+  interstitialPauseIntent.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") document.getElementById("btn-launch-pause").click();
+  });
+  interstitialNote.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && state.pendingLunchFromFocus) completeLunchAndSleep(true);
+  });
+  awayNote.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") document.getElementById("btn-away-save").click();
+  });
+
+  // 1-second timer tick (Focus countdown OR Pause count-up)
+  setInterval(() => {
+    if (["focus", "stretch", "overtime"].includes(state.phase)) {
+      state.elapsedSeconds = Math.floor((Date.now() - state.blockStartMs) / 1000);
+      const remaining = state.targetSeconds - state.elapsedSeconds;
+
+      if (remaining <= 0 && state.phase !== "overtime") {
+        state.phase = "overtime";
+        if (!state.landingSignaled) {
+          state.landingSignaled = true;
+          sendToHost({ type: "enterLanding" });
+        }
+      } else if (remaining > 0 && remaining <= state.preSignalMinutes * 60 && state.phase === "focus") {
+        state.phase = "stretch";
+        if (!state.stretchSignaled) {
+          state.stretchSignaled = true;
+          sendToHost({ type: "enterStretch" });
+        }
+      }
+      render();
+      return;
+    }
+
+    if (state.phase === "pause") {
+      state.pauseElapsedSeconds = Math.floor((Date.now() - state.pauseStartMs) / 1000);
+      if (!state.pauseMilestoneNotified && state.pauseElapsedSeconds >= 180) {
+        state.pauseMilestoneNotified = true;
+        sendToHost({ type: "pauseMilestone3m" });
+      }
+      render();
+    }
+  }, 1000);
+
+  // Host -> UI events
+  window.BreakGuardianHost = {
+    applyHostState(payload) {
+      if (typeof payload.language === "string" && i18n) {
+        const nextLang = i18n.normalize(payload.language);
+        if (nextLang !== state.language) {
+          state.language = nextLang;
+          syncLanguageUI(true);
+        }
+      }
+      if (typeof payload.waterCount === "number" && Date.now() - state.lastLocalWaterAt > 3000) {
+        state.waterCount = payload.waterCount;
+      }
+      if (typeof payload.musicEnabled === "boolean" && state.idleChoiceMode === "focus") {
+        state.musicEnabled = payload.musicEnabled;
+        musicToggle.checked = payload.musicEnabled;
+      }
+      if (typeof payload.musicPlaying === "boolean" && Date.now() - state.lastLocalMusicAt > 6000) {
+        state.musicPlaying = payload.musicPlaying;
+      }
+      if (typeof payload.musicAppName === "string" && payload.musicAppName.trim()) {
+        state.musicAppName = payload.musicAppName.trim();
+      }
+      if (typeof payload.hasMusicApp === "boolean") state.hasMusicApp = payload.hasMusicApp;
+      if (typeof payload.preSignalMinutes === "number" && payload.preSignalMinutes > 0) {
+        state.preSignalMinutes = payload.preSignalMinutes;
+      }
+      if (typeof payload.companionOut === "boolean") state.companionOut = payload.companionOut;
+      if (typeof payload.inMeeting === "boolean") state.inMeeting = payload.inMeeting;
+      if (typeof payload.screenLabel === "string") state.screenLabel = payload.screenLabel;
+      if (typeof payload.lunchAvailable === "boolean") state.lunchAvailable = payload.lunchAvailable;
+      if (typeof payload.lunchDoneToday === "boolean") state.lunchDoneToday = payload.lunchDoneToday;
+      if (payload.triggerLunch && state.phase === "sleep" && !isAnyInputFocused()) {
+        state.phase = "lunch";
+      }
+      render();
+    },
+    adjustForSystemSleep(sleptSeconds) {
+      const sleptMs = Math.max(0, Number(sleptSeconds) || 0) * 1000;
+      if (sleptMs <= 0) return;
+      const now = Date.now();
+      if (["focus", "stretch", "overtime"].includes(state.phase)) {
+        state.blockStartMs = Math.min(now, state.blockStartMs + sleptMs);
+      } else if (state.phase === "pause") {
+        state.pauseStartMs = Math.min(now, state.pauseStartMs + sleptMs);
+      }
+      render();
+    },
+    enterAwayRecovery(idleSeconds) {
+      if (!["focus", "stretch", "overtime"].includes(state.phase)) return;
+      const workedSec = Math.max(60, state.elapsedSeconds - idleSeconds);
+      state.awayFrozenElapsed = workedSec;
+      state.awayWorkedMinutes = Math.max(1, Math.round(workedSec / 60));
+      state.awayDurationMinutes = Math.max(1, Math.round(idleSeconds / 60));
+      state.musicPlaying = false;
+      state.lastLocalMusicAt = Date.now();
+      state.pinnedByRecovery = true;
+      awayNote.value = intentInput.value.trim();
+      awaySummaryText.textContent = tr("awaySummary", {
+        away: state.awayDurationMinutes,
+        worked: state.awayWorkedMinutes
+      });
+      state.phase = "away";
+      state.expanded = true;
+      render();
+    },
+    collapseIfNotTyping() {
+      if (state.expanded && !state.pinnedByRecovery && !isAnyInputFocused()) {
+        state.expanded = false;
+        render();
+      }
+    },
+    collapse() {
+      if (state.expanded) {
+        if (document.activeElement && document.activeElement.blur) {
+          document.activeElement.blur();
+        }
+        state.pinnedByRecovery = false;
+        state.expanded = false;
+        render();
+      }
+    },
+    setProximity(wake) {
+      if (state.expanded) return;
+      const nextHover = Boolean(wake);
+      if (state.hovering !== nextHover) {
+        state.hovering = nextHover;
+        render();
+      }
+    },
+    openFromHost() {
+      if (!state.expanded) {
+        state.hovering = false;
+        setExpanded(true);
+      }
+    },
+    setCompanionOut(out) {
+      state.companionOut = Boolean(out);
+      render();
+    }
+  };
+
+  render();
+})();

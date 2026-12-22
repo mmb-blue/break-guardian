@@ -1,0 +1,11 @@
+.build/
+.DS_Store
+*.app
+config.local.json
+config.json
+.env
+.env.*
+*.pem
+*.key
+*.p12
+tests/snapshots/

@@ -1,0 +1,692 @@
+import AppKit
+import Foundation
+import WebKit
+
+enum LocalWebViewGuard {
+    static let allowedMoods: Set<String> = [
+        "sleep", "listening", "focus", "meeting", "stretch", "overtime",
+        "away", "pause", "pause_ready", "happy", "drink", "lunch"
+    ]
+    static let allowedFocusPhases: Set<String> = ["focus", "stretch", "overtime"]
+
+    static func configureTransparentBackground(_ webView: WKWebView) {
+        webView.underPageBackgroundColor = .clear
+        let key = "drawsBackground"
+        if webView.responds(to: NSSelectorFromString("_setDrawsBackground:")) || webView.responds(to: NSSelectorFromString("setDrawsBackground:")) {
+            webView.setValue(false, forKey: key)
+        }
+    }
+
+    static func isAllowedNavigation(_ url: URL?) -> Bool {
+        guard let url = url, url.isFileURL,
+              let uiDir = Bundle.module.url(forResource: "ui", withExtension: nil)?.standardizedFileURL.resolvingSymlinksInPath() else {
+            return false
+        }
+        let targetPath = url.standardizedFileURL.resolvingSymlinksInPath().path
+        let rootPath = uiDir.path.hasSuffix("/") ? uiDir.path : uiDir.path + "/"
+        return targetPath.hasPrefix(rootPath)
+    }
+}
+
+final class IslandWebView: WKWebView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        return true
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags.contains(.command), !flags.contains(.control), !flags.contains(.option),
+           let key = event.charactersIgnoringModifiers?.lowercased() {
+            switch key {
+            case "a":
+                if NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: self) { return true }
+            case "c":
+                if NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: self) { return true }
+            case "x":
+                if NSApp.sendAction(#selector(NSText.cut(_:)), to: nil, from: self) { return true }
+            case "v":
+                if NSApp.sendAction(#selector(NSText.paste(_:)), to: nil, from: self) { return true }
+            case "z":
+                let action = flags.contains(.shift) ? Selector(("redo:")) : Selector(("undo:"))
+                if NSApp.sendAction(action, to: nil, from: self) { return true }
+            default:
+                break
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+final class IslandPanel: NSPanel {
+    var allowsKeyFocus: Bool = false
+
+    override var canBecomeKey: Bool {
+        return allowsKeyFocus
+    }
+
+    override var canBecomeMain: Bool {
+        return false
+    }
+}
+
+final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    private let panel: IslandPanel
+    private let webView: WKWebView
+    private let bridge: SystemBridge
+    private let config: GuardianConfig
+    private let logger: EventLogger
+
+    private var selectedScreenIndex: Int = 0
+    private var currentWidth: CGFloat = 256
+    private var currentHeight: CGFloat = 40
+    private var isExpanded: Bool = false
+
+    private var activeIntent: String = ""
+    private var activeTargetMinutes: Int = 50
+    private var activePhase: String = "sleep"
+    private var awayTriggeredForBlock: Bool = false
+    private var lastMicInUse: Bool = false
+    private var lunchPromptLoggedForDay: String = ""
+
+    private var statusTimer: Timer?
+    private var hoverWatchTimer: Timer?
+    private var proximityTimer: Timer?
+    private var outsideHoverTicks: Int = 0
+    private var insidePillTicks: Int = 0
+    private var lastWakeState: Bool = false
+    private var requireExitAfterCollapse: Bool = false
+    private var sleepStartedAt: Date?
+    private var globalMouseMonitor: Any?
+    private var localMouseMonitor: Any?
+    private let companion = CompanionWindowController()
+
+    init(config: GuardianConfig, bridge: SystemBridge, logger: EventLogger? = nil) {
+        self.config = config
+        self.bridge = bridge
+        self.logger = logger ?? EventLogger(logPath: config.eventLogFile, jsonlPath: config.eventJsonlFile)
+
+        let initialRect = NSRect(x: 0, y: 0, width: 256, height: 40)
+        self.panel = IslandPanel(
+            contentRect: initialRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+
+        let wkConfig = WKWebViewConfiguration()
+        let contentController = WKUserContentController()
+        wkConfig.userContentController = contentController
+
+        self.webView = IslandWebView(frame: initialRect, configuration: wkConfig)
+        super.init()
+
+        contentController.add(WeakScriptMessageHandler(self), name: "guardian")
+        webView.navigationDelegate = self
+        LocalWebViewGuard.configureTransparentBackground(webView)
+        webView.autoresizingMask = [.width, .height]
+
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 2)
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        panel.acceptsMouseMovedEvents = true
+        panel.isMovableByWindowBackground = false
+        panel.contentView = webView
+
+        loadUI()
+        repositionPanel(animated: false)
+        setupClickOutsideMonitors()
+
+        companion.onDockRequested = { [weak self] in
+            guard let self = self else { return }
+            self.logger.log(source: .user, event: "COMPANION_IN", mode: self.activePhase, details: "trigger=companion_click")
+            DispatchQueue.main.async {
+                self.webView.evaluateJavaScript("window.BreakGuardianHost && window.BreakGuardianHost.setCompanionOut(false);", completionHandler: nil)
+            }
+            self.companion.hide()
+        }
+
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(screensChanged),
+            name: NSApplication.didChangeScreenParametersNotification,
+            object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(systemWillSleep),
+            name: NSWorkspace.willSleepNotification,
+            object: nil
+        )
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self,
+            selector: #selector(systemDidWake),
+            name: NSWorkspace.didWakeNotification,
+            object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        statusTimer?.invalidate()
+        hoverWatchTimer?.invalidate()
+        proximityTimer?.invalidate()
+        if let m = globalMouseMonitor { NSEvent.removeMonitor(m) }
+        if let m = localMouseMonitor { NSEvent.removeMonitor(m) }
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "guardian")
+    }
+
+    private func loadUI() {
+        if let uiDir = Bundle.module.url(forResource: "ui", withExtension: nil) {
+            let indexURL = uiDir.appendingPathComponent("index.html")
+            webView.loadFileURL(indexURL, allowingReadAccessTo: uiDir)
+        }
+    }
+
+    func show() {
+        panel.orderFrontRegardless()
+        startBackgroundMonitor()
+        startProximityWatch()
+    }
+
+    private func setupClickOutsideMonitors() {
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            self?.collapseIfClickedOutside()
+        }
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
+            guard let self = self, self.isExpanded else { return event }
+            if event.window != self.panel && event.window != self.companion.panelWindow {
+                self.collapseFromHost()
+            }
+            return event
+        }
+    }
+
+    private func collapseIfClickedOutside() {
+        guard isExpanded else { return }
+        let loc = NSEvent.mouseLocation
+        if !panel.frame.contains(loc) && !(companion.isVisible && companion.panelWindow.frame.contains(loc)) {
+            collapseFromHost()
+        }
+    }
+
+    private func collapseFromHost() {
+        DispatchQueue.main.async { [weak self] in
+            self?.webView.evaluateJavaScript("window.BreakGuardianHost && window.BreakGuardianHost.collapse();", completionHandler: nil)
+        }
+    }
+
+    private func startHoverWatch() {
+        hoverWatchTimer?.invalidate()
+        outsideHoverTicks = 0
+        hoverWatchTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
+            guard let self = self, self.isExpanded else {
+                self?.stopHoverWatch()
+                return
+            }
+            let loc = NSEvent.mouseLocation
+            let paddedFrame = self.panel.frame.insetBy(dx: -12, dy: -12)
+            if paddedFrame.contains(loc) {
+                self.outsideHoverTicks = 0
+            } else {
+                self.outsideHoverTicks += 1
+                if self.outsideHoverTicks >= 2 { // ~300ms outside
+                    self.stopHoverWatch()
+                    DispatchQueue.main.async {
+                        self.webView.evaluateJavaScript("window.BreakGuardianHost && window.BreakGuardianHost.collapseIfNotTyping();", completionHandler: nil)
+                    }
+                }
+            }
+        }
+    }
+
+    private func startProximityWatch() {
+        proximityTimer?.invalidate()
+        proximityTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            guard let self = self, !self.isExpanded, let screen = self.currentScreen() else { return }
+            let loc = NSEvent.mouseLocation
+            // Only track when cursor is on this screen's horizontal span
+            guard loc.x >= screen.frame.minX && loc.x <= screen.frame.maxX else {
+                self.pushProximityIfChanged(wake: false)
+                self.insidePillTicks = 0
+                return
+            }
+
+            let pillMidX = round(screen.frame.midX)
+            let pillHalfW: CGFloat = 108.0
+            let pillH: CGFloat = 28.0
+            let dx = loc.x - pillMidX
+            let dy = screen.frame.maxY - loc.y
+
+            let edgeX = max(0.0, abs(dx) - pillHalfW)
+            let edgeY = max(0.0, dy - pillH)
+
+            // Outer wake box (~2.5-3 cm around left, right & bottom) -> perks up bunny ears
+            let inWake = (edgeX <= 115.0 && edgeY <= 105.0 && dy >= -4.0)
+            self.pushProximityIfChanged(wake: inWake)
+
+            // Inner pill box -> open after ~100ms dwell (requires cursor exit once after collapse)
+            let inInnerPill = (edgeX <= 2.0 && edgeY <= 2.0 && dy >= -2.0)
+            if !inInnerPill {
+                self.requireExitAfterCollapse = false
+                self.insidePillTicks = 0
+            } else if !self.requireExitAfterCollapse {
+                self.insidePillTicks += 1
+                if self.insidePillTicks >= 2 {
+                    self.insidePillTicks = 0
+                    DispatchQueue.main.async {
+                        self.webView.evaluateJavaScript("window.BreakGuardianHost && window.BreakGuardianHost.openFromHost();", completionHandler: nil)
+                    }
+                }
+            }
+        }
+    }
+
+    private func pushProximityIfChanged(wake: Bool) {
+        guard wake != lastWakeState else { return }
+        lastWakeState = wake
+
+        let js = String(format: "window.BreakGuardianHost && window.BreakGuardianHost.setProximity(%@);",
+                        wake ? "true" : "false")
+        DispatchQueue.main.async {
+            self.webView.evaluateJavaScript(js, completionHandler: nil)
+        }
+    }
+
+    private func stopHoverWatch() {
+        hoverWatchTimer?.invalidate()
+        hoverWatchTimer = nil
+        outsideHoverTicks = 0
+    }
+
+    @objc private func screensChanged() {
+        let count = max(1, NSScreen.screens.count)
+        if selectedScreenIndex >= count {
+            selectedScreenIndex = 0
+        }
+        repositionPanel(animated: false)
+    }
+
+    @objc private func systemWillSleep() {
+        sleepStartedAt = Date()
+        logger.log(source: .system, event: "SYSTEM_SLEEP", mode: activePhase, details: "mac_sleeping")
+    }
+
+    @objc private func systemDidWake() {
+        guard let started = sleepStartedAt else { return }
+        sleepStartedAt = nil
+        let slept = Int(max(0, Date().timeIntervalSince(started)))
+        logger.log(source: .system, event: "SYSTEM_WAKE", mode: activePhase, details: "slept=\(slept)s")
+        guard slept > 0 else { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.webView.callAsyncJavaScript(
+                "window.BreakGuardianHost && window.BreakGuardianHost.adjustForSystemSleep(slept);",
+                arguments: ["slept": slept],
+                in: nil,
+                in: .page,
+                completionHandler: nil
+            )
+        }
+    }
+
+    private func currentScreen() -> NSScreen? {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return nil }
+        return screens[selectedScreenIndex % screens.count]
+    }
+
+    private func screenLabel() -> String {
+        let screens = NSScreen.screens
+        let isFr = config.language == "fr"
+        guard !screens.isEmpty else { return isFr ? "Principal" : "Main" }
+        let idx = selectedScreenIndex % screens.count
+        if idx == 0 { return isFr ? "Principal" : "Main" }
+        return isFr ? "Écran \(idx + 1)" : "Display \(idx + 1)"
+    }
+
+    private func repositionPanel(animated: Bool) {
+        guard let screen = currentScreen() else { return }
+        let w = currentWidth
+        let h = currentHeight
+
+        // Flush with very top of screen (inside the menu bar / notch bezel)
+        let topAnchorY = screen.frame.maxY
+        let originX = round(screen.frame.midX - w / 2)
+        let originY = round(topAnchorY - h)
+        let targetFrame = NSRect(x: originX, y: originY, width: w, height: h)
+
+        if animated {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.14
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().setFrame(targetFrame, display: true)
+            }
+        } else {
+            panel.setFrame(targetFrame, display: true)
+        }
+        panel.orderFrontRegardless()
+    }
+
+    // MARK: - WKNavigationDelegate
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let allowed = navigationAction.targetFrame?.isMainFrame == true
+            && LocalWebViewGuard.isAllowedNavigation(navigationAction.request.url)
+        decisionHandler(allowed ? .allow : .cancel)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        pushHostState(triggerLunch: false)
+        bridge.updateLiveStatus(
+            phase: activePhase,
+            intent: activeIntent,
+            targetMinutes: activeTargetMinutes,
+            drinksCount: bridge.currentWaterCount()
+        )
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        loadUI()
+    }
+
+    // MARK: - Periodic System Monitor (Mic + Water + Lunch + Media + Idle Auto-Freeze)
+    private func startBackgroundMonitor() {
+        statusTimer = Timer.scheduledTimer(withTimeInterval: 5.0, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            let inMeeting = self.bridge.isMicrophoneInUse()
+            if inMeeting != self.lastMicInUse {
+                self.lastMicInUse = inMeeting
+                self.logger.log(source: .system, event: "MIC_CHANGED", mode: self.activePhase, details: "in_use=\(inMeeting)")
+            }
+            let isFocusPhase = ["focus", "stretch", "overtime"].contains(self.activePhase)
+
+            if isFocusPhase && !inMeeting && !self.awayTriggeredForBlock {
+                let idle = self.bridge.idleSeconds()
+                if idle >= TimeInterval(self.config.idlePauseSeconds) {
+                    self.awayTriggeredForBlock = true
+                    self.activePhase = "away"
+                    self.bridge.stopMusicAndRestoreVolumeForBreak(musicWasEnabled: true)
+                    let idleInt = Int(idle)
+                    self.logger.log(source: .auto, event: "AWAY_FREEZE", mode: "away", details: "idle=\(idleInt)s | mic=off")
+                    self.bridge.updateLiveStatus(
+                        phase: "away",
+                        intent: self.activeIntent,
+                        targetMinutes: self.activeTargetMinutes,
+                        drinksCount: self.bridge.currentWaterCount()
+                    )
+                    DispatchQueue.main.async {
+                        self.webView.callAsyncJavaScript(
+                            "window.BreakGuardianHost && window.BreakGuardianHost.enterAwayRecovery(idle);",
+                            arguments: ["idle": idleInt],
+                            in: nil,
+                            in: .page,
+                            completionHandler: nil
+                        )
+                    }
+                    return
+                }
+            }
+
+            let lunch = self.bridge.checkLunchPrompt()
+            let today = SystemBridge.todayString()
+            if lunch && self.activePhase == "sleep" && self.lunchPromptLoggedForDay != today {
+                self.lunchPromptLoggedForDay = today
+                self.logger.log(source: .auto, event: "LUNCH_PROMPT", mode: "lunch", details: "trigger_after=\(self.config.lunchPromptHour):\(String(format: "%02d", self.config.lunchPromptMinute))")
+            }
+            self.pushHostState(triggerLunch: lunch)
+        }
+    }
+
+    private func pushHostState(triggerLunch: Bool) {
+        bridge.checkIsMediaPlaying { [weak self] playing in
+            guard let self = self else { return }
+            let payload: [String: Any] = [
+                "language": self.config.language,
+                "waterCount": self.bridge.currentWaterCount(),
+                "musicEnabled": self.bridge.isMusicPrefEnabled,
+                "musicPlaying": playing,
+                "musicAppName": self.config.musicAppName,
+                "hasMusicApp": !self.config.musicAppBundleId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                "preSignalMinutes": self.config.preSignalMinutes,
+                "companionOut": self.companion.isVisible,
+                "inMeeting": self.bridge.isMicrophoneInUse(),
+                "screenLabel": self.screenLabel(),
+                "lunchAvailable": self.bridge.isLunchAvailableNow(),
+                "lunchDoneToday": self.bridge.isLunchDoneToday(),
+                "triggerLunch": triggerLunch
+            ]
+            DispatchQueue.main.async {
+                self.webView.callAsyncJavaScript(
+                    "window.BreakGuardianHost && window.BreakGuardianHost.applyHostState(payload);",
+                    arguments: ["payload": payload],
+                    in: nil,
+                    in: .page,
+                    completionHandler: nil
+                )
+            }
+        }
+    }
+
+    // MARK: - WKScriptMessageHandler
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any],
+              let type = body["type"] as? String else { return }
+
+        switch type {
+        case "resize":
+            let rawW = body["width"] as? CGFloat ?? 256
+            let rawH = body["height"] as? CGFloat ?? 40
+            guard rawW.isFinite, rawH.isFinite else { return }
+            let w = min(800, max(100, rawW))
+            let h = min(900, max(24, rawH))
+            let expanded = body["expanded"] as? Bool ?? false
+            let unchanged = abs(currentWidth - w) < 0.5 && abs(currentHeight - h) < 0.5 && isExpanded == expanded
+            if unchanged { return }
+            currentWidth = w
+            currentHeight = h
+            isExpanded = expanded
+            panel.allowsKeyFocus = expanded
+            if expanded {
+                lastWakeState = false
+                requireExitAfterCollapse = false
+                startHoverWatch()
+            } else {
+                stopHoverWatch()
+                insidePillTicks = 0
+                requireExitAfterCollapse = true
+                panel.resignKey()
+            }
+            repositionPanel(animated: true)
+
+        case "drink":
+            let updated = bridge.incrementWaterCount()
+            logger.log(source: .user, event: "WATER_DRINK", mode: activePhase, details: "count=\(updated)")
+            bridge.updateLiveStatus(
+                phase: activePhase,
+                intent: activeIntent,
+                targetMinutes: activeTargetMinutes,
+                drinksCount: updated
+            )
+
+        case "switchScreen":
+            let count = max(1, NSScreen.screens.count)
+            selectedScreenIndex = (selectedScreenIndex + 1) % count
+            repositionPanel(animated: true)
+            companion.moveToScreen(index: selectedScreenIndex)
+            logger.log(source: .user, event: "SCREEN_SWITCH", mode: activePhase, details: "screen_index=\(selectedScreenIndex)")
+            pushHostState(triggerLunch: false)
+
+        case "setMusicPref":
+            if let enabled = body["enabled"] as? Bool {
+                bridge.isMusicPrefEnabled = enabled
+            }
+
+        case "openMusicApp":
+            bridge.openMusicApp(activate: true)
+
+        case "startBlock":
+            let mins = min(1440, max(1, body["minutes"] as? Int ?? 50))
+            let intent = String((body["intent"] as? String ?? "").prefix(240))
+            let music = body["musicEnabled"] as? Bool ?? false
+            activeTargetMinutes = mins
+            activeIntent = intent
+            activePhase = "focus"
+            awayTriggeredForBlock = false
+            let intentDesc = intent.trimmingCharacters(in: .whitespacesAndNewlines)
+            logger.log(
+                source: .user,
+                event: "START_FOCUS",
+                mode: "focus",
+                details: "target=\(mins)m | music=\(music ? "on" : "off")" + (intentDesc.isEmpty ? "" : " | intent=\"\(intentDesc)\"")
+            )
+            bridge.startMusicIfEnabled(music)
+            bridge.updateLiveStatus(
+                phase: "focus",
+                intent: intent,
+                targetMinutes: mins,
+                drinksCount: bridge.currentWaterCount()
+            )
+
+        case "resumeAfterAway":
+            let rawPhase = body["phase"] as? String ?? "focus"
+            let phase = LocalWebViewGuard.allowedFocusPhases.contains(rawPhase) ? rawPhase : "focus"
+            let intent = String((body["intent"] as? String ?? activeIntent).prefix(240))
+            let mins = min(1440, max(1, body["minutes"] as? Int ?? activeTargetMinutes))
+            activePhase = phase
+            activeIntent = intent
+            activeTargetMinutes = mins
+            awayTriggeredForBlock = false
+            logger.log(source: .user, event: "AWAY_RESUME", mode: phase, details: "target=\(mins)m")
+            bridge.updateLiveStatus(
+                phase: phase,
+                intent: intent,
+                targetMinutes: mins,
+                drinksCount: bridge.currentWaterCount()
+            )
+
+        case "toggleMusic":
+            let playing = body["playing"] as? Bool ?? false
+            logger.log(source: .user, event: "MUSIC_TOGGLE", mode: activePhase, details: "playing=\(playing)")
+            bridge.toggleMusicPlayPause(wantPlaying: playing)
+
+        case "enterStretch":
+            activePhase = "stretch"
+            logger.log(source: .auto, event: "STRETCH_SIGNAL", mode: "stretch", details: "remaining<=\(config.preSignalMinutes)m | duck_ratio=\(config.landingVolumeRatio)")
+            bridge.duckVolumeForLanding()
+            bridge.updateLiveStatus(
+                phase: "stretch",
+                intent: activeIntent,
+                targetMinutes: activeTargetMinutes,
+                drinksCount: bridge.currentWaterCount()
+            )
+
+        case "enterLanding":
+            activePhase = "overtime"
+            logger.log(source: .auto, event: "LANDING_REACHED", mode: "overtime", details: "target_elapsed=\(activeTargetMinutes)m")
+            bridge.duckVolumeForLanding()
+            bridge.updateLiveStatus(
+                phase: "overtime",
+                intent: activeIntent,
+                targetMinutes: activeTargetMinutes,
+                drinksCount: bridge.currentWaterCount()
+            )
+
+        case "stopForBreak":
+            let musicWasEnabled = body["musicWasEnabled"] as? Bool ?? false
+            bridge.stopMusicAndRestoreVolumeForBreak(musicWasEnabled: musicWasEnabled)
+
+        case "restoreVolumeOnly":
+            bridge.restoreVolumeOnly()
+
+        case "cancelBlock":
+            activePhase = "sleep"
+            activeIntent = ""
+            logger.log(source: .user, event: "CANCEL_BLOCK", mode: "sleep", details: "returned_to_sleep")
+            bridge.restoreVolumeOnly()
+            bridge.updateLiveStatus(
+                phase: "sleep",
+                intent: "",
+                targetMinutes: 0,
+                drinksCount: bridge.currentWaterCount()
+            )
+
+        case "completeInterstitial":
+            let save = body["save"] as? Bool ?? false
+            let mins = min(1440, max(0, body["minutes"] as? Int ?? activeTargetMinutes))
+            let note = String((body["note"] as? String ?? "").prefix(400))
+            if save {
+                let clean = note.trimmingCharacters(in: .whitespacesAndNewlines)
+                logger.log(
+                    source: .user,
+                    event: "SESSION_LOGGED",
+                    mode: "interstit",
+                    details: "duration=\(mins)m | format=\(config.dailyLogFormat)" + (clean.isEmpty ? "" : " | note=\"\(clean)\"")
+                )
+                bridge.appendDailySessionLog(minutes: mins, note: note)
+            }
+
+        case "startPause":
+            let pIntent = String((body["intent"] as? String ?? "").prefix(240))
+            activePhase = "pause"
+            activeIntent = pIntent
+            let cleanIntent = pIntent.trimmingCharacters(in: .whitespacesAndNewlines)
+            logger.log(
+                source: .user,
+                event: "START_PAUSE",
+                mode: "pause",
+                details: cleanIntent.isEmpty ? "free_timer" : "intent=\"\(cleanIntent)\""
+            )
+            bridge.updateLiveStatus(
+                phase: activePhase,
+                intent: pIntent,
+                targetMinutes: 0,
+                drinksCount: bridge.currentWaterCount()
+            )
+
+        case "pauseMilestone3m":
+            logger.log(source: .auto, event: "PAUSE_3M_CHIME", mode: "pause", details: "mic_in_use=\(bridge.isMicrophoneInUse())")
+            bridge.playGentlePauseChime()
+
+        case "goToSleep":
+            activePhase = "sleep"
+            activeIntent = ""
+            logger.log(source: .user, event: "GO_TO_SLEEP", mode: "sleep", details: "idle_ready")
+            bridge.updateLiveStatus(
+                phase: "sleep",
+                intent: "",
+                targetMinutes: 0,
+                drinksCount: bridge.currentWaterCount()
+            )
+
+        case "lunchDone":
+            logger.log(source: .user, event: "LUNCH_BREAK", mode: "lunch", details: "lunch_started")
+            bridge.markLunchDone()
+
+        case "lunchSnooze":
+            logger.log(source: .user, event: "LUNCH_SNOOZE", mode: "sleep", details: "snoozed=30m")
+            bridge.snoozeLunch(minutes: 30)
+
+        case "toggleCompanion":
+            let out = body["out"] as? Bool ?? false
+            let rawMood = body["mood"] as? String ?? "focus"
+            let mood = LocalWebViewGuard.allowedMoods.contains(rawMood) ? rawMood : "focus"
+            let timerText = String((body["timer"] as? String ?? "Zzz").prefix(32))
+            logger.log(source: .user, event: out ? "COMPANION_OUT" : "COMPANION_IN", mode: activePhase, details: "mood=\(mood)")
+            if out {
+                companion.show(onScreenIndex: selectedScreenIndex, mood: mood, timerText: timerText, language: config.language)
+            } else {
+                companion.hide()
+            }
+
+        case "companionSync":
+            let rawMood = body["mood"] as? String ?? "focus"
+            let mood = LocalWebViewGuard.allowedMoods.contains(rawMood) ? rawMood : "focus"
+            let timerText = String((body["timer"] as? String ?? "Zzz").prefix(32))
+            companion.sync(mood: mood, timerText: timerText, language: config.language)
+
+        default:
+            break
+        }
+    }
+}

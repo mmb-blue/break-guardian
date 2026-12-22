@@ -1,0 +1,525 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+
+const repoDir = path.resolve(import.meta.dirname, "..");
+
+function createFakeElement(id = "") {
+  const listeners = {};
+  const attrs = {};
+  const classes = new Set();
+  const styles = {};
+  const children = [];
+  return {
+    id,
+    value: "",
+    checked: true,
+    textContent: "",
+    innerHTML: "",
+    style: {
+      setProperty(k, v) { styles[k] = v; },
+      getPropertyValue(k) { return styles[k] || ""; }
+    },
+    classList: {
+      add(...c) { c.forEach((x) => classes.add(x)); },
+      remove(...c) { c.forEach((x) => classes.delete(x)); },
+      toggle(c, force) {
+        if (force === undefined) {
+          classes.has(c) ? classes.delete(c) : classes.add(c);
+        } else {
+          force ? classes.add(c) : classes.delete(c);
+        }
+      },
+      contains(c) { return classes.has(c); }
+    },
+    className: "",
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return attrs[k] ?? null; },
+    addEventListener(evt, fn) { (listeners[evt] ||= []).push(fn); },
+    click() { (listeners.click || []).forEach((fn) => fn({ stopPropagation() {}, preventDefault() {} })); },
+    replaceChildren(...nodes) { children.splice(0, children.length, ...nodes); },
+    querySelector() { return children[0] || createFakeElement(); },
+    getBoundingClientRect() { return { width: 332, height: 260, top: 0, left: 0 }; }
+  };
+}
+
+test("3-minute pause milestone triggers pauseMilestone3m and pause_ready mood", () => {
+  const posted = [];
+  const intervals = [];
+  let fakeNow = 1_700_000_000_000;
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, createFakeElement(id));
+    return elements.get(id);
+  };
+
+  const presetFocus = createFakeElement("preset-focus");
+  presetFocus.setAttribute("data-mode", "focus");
+  presetFocus.setAttribute("data-minutes", "25");
+
+  const presetPause = createFakeElement("preset-pause");
+  presetPause.setAttribute("data-mode", "pause");
+  presetPause.setAttribute("data-minutes", "0");
+
+  const pillSprite = createFakeElement("pill-bunny-sprite");
+  let createdCount = 0;
+
+  const document = {
+    activeElement: null,
+    documentElement: { lang: "en" },
+    body: createFakeElement("body"),
+    createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
+    getElementById: getEl,
+    querySelectorAll(sel) {
+      if (sel === ".preset-btn") return [presetFocus, presetPause];
+      return [];
+    }
+  };
+
+  const DateShim = class extends Date {
+    constructor(...args) { super(args.length ? args[0] : fakeNow); }
+    static now() { return fakeNow; }
+  };
+
+  const windowObj = {
+    webkit: {
+      messageHandlers: {
+        guardian: { postMessage(msg) { posted.push(msg); } }
+      }
+    }
+  };
+
+  const ctx = vm.createContext({
+    window: windowObj,
+    document,
+    Date: DateShim,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    Math,
+    parseInt,
+    Number,
+    Boolean,
+    String,
+    Array,
+    Object
+  });
+  ctx.window = ctx;
+  ctx.window.webkit = windowObj.webkit;
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx);
+  ctx.BreakGuardianHost.applyHostState({ language: "fr" });
+
+  // Start direct pause
+  presetPause.click();
+  getEl("btn-start").click();
+  assert.equal(posted.some((m) => m.type === "startPause"), true);
+
+  // Hover during pause at t = 60s -> must wake into listening
+  const tick1s = intervals.find((i) => i.ms === 1000).fn;
+  fakeNow += 60_000;
+  tick1s();
+  ctx.BreakGuardianHost.setProximity(true);
+  assert.equal(getEl("pill-text").textContent, "Pause 01:00");
+  assert.equal(getEl("pill-bunny-slot").firstMood || pillSprite.getAttribute("data-mood"), "listening");
+
+  // Reach 180s -> pauseMilestone3m must fire ONCE and pill gets ✓, and hover STILL perks ears up even in pause_ready!
+  fakeNow += 120_000;
+  tick1s();
+  tick1s();
+  assert.equal(posted.filter((m) => m.type === "pauseMilestone3m").length, 1);
+  assert.equal(getEl("pill-text").textContent, "Pause 03:00 ✓");
+  assert.equal(pillSprite.getAttribute("data-mood"), "listening");
+  ctx.BreakGuardianHost.setProximity(false);
+  assert.equal(pillSprite.getAttribute("data-mood"), "pause_ready");
+
+  // Start Focus -> rest is focus, hover perks ears up to listening
+  ctx.BreakGuardianHost.openFromHost();
+  presetFocus.click();
+  getEl("btn-start").click();
+  assert.equal(pillSprite.getAttribute("data-mood"), "focus");
+  ctx.BreakGuardianHost.setProximity(true);
+  assert.equal(pillSprite.getAttribute("data-mood"), "listening");
+  ctx.BreakGuardianHost.setProximity(false);
+  assert.equal(pillSprite.getAttribute("data-mood"), "focus");
+});
+
+test("no magnet distortion & detached companion matches hostMood without floating or sleeping randomly", () => {
+  const html = fs.readFileSync(path.join(repoDir, "ui/index.html"), "utf8");
+  assert.match(html, /id="nook-liquid-path"[^>]*d="M 12,0 L 244,0/);
+  const appJs = fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8");
+  assert.doesNotMatch(appJs, /updateLiquidPath/);
+  const compHtml = fs.readFileSync(path.join(repoDir, "ui/companion.html"), "utf8");
+  const compJs = fs.readFileSync(path.join(repoDir, "ui/companion.js"), "utf8");
+  assert.doesNotMatch(compHtml + compJs, /ROAM_POOL|ambientFloat/);
+  assert.match(compJs, /setProximity/);
+});
+
+test("focus bunny breathes calmly looking at user with random non-chained micro-movements", () => {
+  const sprite = createFakeElement("focus-bunny-sprite");
+  const slot = createFakeElement("focus-slot");
+
+  let nextId = 1;
+  const timeouts = new Map();
+  const ctx = vm.createContext({
+    window: {},
+    document: { createElement: () => sprite },
+    setTimeout: (fn, ms) => {
+      const id = nextId++;
+      timeouts.set(id, { fn, ms });
+      return id;
+    },
+    clearTimeout: (id) => { timeouts.delete(id); },
+    setInterval: () => 0,
+    clearInterval: () => {},
+    WeakMap,
+    Math
+  });
+  ctx.window = ctx;
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  const el = ctx.BreakGuardianBunny.mount(slot);
+  ctx.BreakGuardianBunny.setMood(el, "focus");
+
+  // Starts calmly on col 0 (row 2 -> 0% 33.3333%)
+  assert.equal(sprite.style.backgroundPosition, "0% 33.3333%");
+
+  // Repeated setMood(el, "focus") calls (like 1s render ticks) must NOT reset the breathing timer
+  const initialCount = timeouts.size;
+  assert.equal(initialCount, 1);
+  const [firstId] = timeouts.keys();
+  ctx.BreakGuardianBunny.setMood(el, "focus");
+  assert.equal(timeouts.has(firstId), true);
+
+  const seenPositions = [];
+  const restDelays = [];
+  for (let i = 0; i < 40; i++) {
+    assert.equal(timeouts.size, 1);
+    const [id, entry] = timeouts.entries().next().value;
+    timeouts.delete(id);
+    if (sprite.style.backgroundPosition === "0% 33.3333%") {
+      restDelays.push(entry.ms);
+    }
+    entry.fn();
+    seenPositions.push(sprite.style.backgroundPosition);
+  }
+
+  // Every breathing pause on col 0 must be >= 3600ms
+  assert.equal(restDelays.length >= 15, true);
+  assert.equal(restDelays.every((ms) => ms >= 3600 && ms <= 7400), true);
+
+  // Both advance (50% 33.3333%) and eyes/head (100% 33.3333%) appear, and NEVER back-to-back without returning to 0% 33.3333%
+  assert.equal(seenPositions.includes("50% 33.3333%"), true);
+  assert.equal(seenPositions.includes("100% 33.3333%"), true);
+  for (let i = 1; i < seenPositions.length; i++) {
+    const prevNonRest = seenPositions[i - 1] !== "0% 33.3333%";
+    const currNonRest = seenPositions[i] !== "0% 33.3333%";
+    assert.equal(prevNonRest && currNonRest, false, "Micro-animations must never chain back-to-back");
+  }
+
+  // Overtime (+1m) must also breathe calmly on 0% 66.6667% (>= 3200ms) instead of blinking every 520ms
+  ctx.BreakGuardianBunny.setMood(el, "overtime");
+  assert.equal(sprite.style.backgroundPosition, "0% 66.6667%");
+  const overtimeRestDelays = [];
+  for (let i = 0; i < 16; i++) {
+    const [id, entry] = timeouts.entries().next().value;
+    timeouts.delete(id);
+    if (sprite.style.backgroundPosition === "0% 66.6667%") overtimeRestDelays.push(entry.ms);
+    entry.fn();
+  }
+  assert.equal(overtimeRestDelays.length >= 6, true);
+  assert.equal(overtimeRestDelays.every((ms) => ms >= 3200 && ms <= 6800), true);
+
+  // Every persistent mood (sleep, pause, listening, away, meeting, stretch, lunch) must use calm organic breathing
+  const persistentExpectations = [
+    ["sleep", "0% 0%", 3200],
+    ["pause", "0% 0%", 3000],
+    ["listening", "50% 16.6667%", 1800],
+    ["away", "0% 16.6667%", 3600],
+    ["meeting", "0% 33.3333%", 4000],
+    ["stretch", "0% 50%", 2600],
+    ["lunch", "0% 100%", 2600]
+  ];
+  for (const [mood, restPos, minRest] of persistentExpectations) {
+    ctx.BreakGuardianBunny.setMood(el, mood);
+    assert.equal(sprite.style.backgroundPosition, restPos, `${mood} must start at ${restPos}`);
+    assert.equal(timeouts.size, 1, `${mood} must use organic timeout scheduler`);
+    const [id, entry] = timeouts.entries().next().value;
+    assert.equal(entry.ms >= minRest, true, `${mood} rest delay (${entry.ms}ms) must be >= ${minRest}ms`);
+    timeouts.delete(id);
+    entry.fn(); // action frame
+    assert.equal(timeouts.size, 1);
+    const [id2, entry2] = timeouts.entries().next().value;
+    timeouts.delete(id2);
+    entry2.fn(); // must return to restPos
+    assert.equal(sprite.style.backgroundPosition, restPos, `${mood} must return to ${restPos} after single micro-movement`);
+  }
+
+  // pause_ready (>= 3m pause) stays lively and runs via setInterval
+  let intervalCalls = [];
+  const ctxInterval = vm.createContext({
+    window: {},
+    document: { createElement: () => createFakeElement() },
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: (fn, ms) => { intervalCalls.push({ fn, ms }); return intervalCalls.length; },
+    clearInterval: () => {},
+    WeakMap,
+    Math
+  });
+  ctxInterval.window = ctxInterval;
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctxInterval);
+  const el2 = ctxInterval.BreakGuardianBunny.mount(slot);
+  ctxInterval.BreakGuardianBunny.setMood(el2, "pause_ready");
+  assert.equal(intervalCalls.some((c) => c.ms === 260), true, "pause_ready must run energetically at 260ms");
+});
+
+test("lunch window (11:30-14:00), focus-to-lunch music cut + log, and 13:00 gentle prompt", () => {
+  const posted = [];
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, createFakeElement(id));
+    return elements.get(id);
+  };
+
+  const presetFocus = createFakeElement("preset-focus");
+  presetFocus.setAttribute("data-mode", "focus");
+  presetFocus.setAttribute("data-minutes", "25");
+
+  const pillSprite = createFakeElement("pill-bunny-sprite");
+  let createdCount = 0;
+
+  // Simulate 12:15 local time (inside 11:30 - 14:00 lunch window)
+  const noonDate = new Date();
+  noonDate.setHours(12, 15, 0, 0);
+  let fakeNow = noonDate.getTime();
+  const DateShim = class extends Date {
+    constructor(...args) { super(args.length ? args[0] : fakeNow); }
+    static now() { return fakeNow; }
+  };
+
+  const document = {
+    activeElement: null,
+    documentElement: { lang: "en" },
+    body: createFakeElement("body"),
+    createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
+    getElementById: getEl,
+    querySelectorAll(sel) {
+      if (sel === ".preset-btn") return [presetFocus];
+      return [];
+    }
+  };
+
+  const ctx = vm.createContext({
+    window: {
+      webkit: { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } }
+    },
+    document,
+    Date: DateShim,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    Math, parseInt, Number, Boolean, String, Array, Object
+  });
+  ctx.window = ctx;
+  ctx.window.webkit = { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } };
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx);
+  ctx.BreakGuardianHost.applyHostState({ language: "fr" });
+
+  // Eat buttons must be visible at 12:15
+  assert.equal(getEl("btn-eat-idle").classList.contains("is-hidden"), false);
+
+  // Start Focus then click "Je vais manger" -> must cut music and enter lunch interstitial
+  presetFocus.click();
+  getEl("btn-start").click();
+  assert.equal(getEl("btn-eat-active").classList.contains("is-hidden"), false);
+  getEl("btn-eat-active").click();
+  assert.equal(posted.some((m) => m.type === "stopForBreak"), true);
+  assert.equal(pillSprite.getAttribute("data-mood"), "lunch");
+  assert.equal(getEl("pill-text").textContent, "Log ?");
+
+  // Save & Bon app' -> logs focus block, marks lunchDone, sleeps bunny, hides eat buttons
+  getEl("interstitial-note").value = "Design review";
+  getEl("btn-lunch-save-log").click();
+  assert.equal(posted.some((m) => m.type === "completeInterstitial" && m.save === true && m.note === "Design review"), true);
+  assert.equal(posted.some((m) => m.type === "lunchDone"), true);
+  assert.equal(posted.some((m) => m.type === "goToSleep"), true);
+  assert.equal(getEl("btn-eat-idle").classList.contains("is-hidden"), true);
+
+  // 13:00 fallback trigger when not yet eaten (after temporary 2s happy fades)
+  fakeNow += 2500;
+  ctx.BreakGuardianHost.applyHostState({ lunchAvailable: true, lunchDoneToday: false, triggerLunch: true });
+  assert.equal(getEl("pill-text").textContent, "Déj ?");
+  assert.equal(pillSprite.getAttribute("data-mood"), "lunch");
+  getEl("btn-lunch-later").click();
+  assert.equal(posted.some((m) => m.type === "lunchSnooze"), true);
+  assert.equal(getEl("pill-text").textContent, "Zzz");
+});
+
+test("adversarial edge cases: NaN custom timer, stretch->landing, away resume, sleep shift, double-click & burrow", () => {
+  const posted = [];
+  const intervals = [];
+  let fakeNow = 1_700_000_000_000;
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, createFakeElement(id));
+    return elements.get(id);
+  };
+
+  const presetCustom = createFakeElement("preset-custom");
+  presetCustom.setAttribute("data-mode", "focus");
+  presetCustom.setAttribute("data-minutes", "custom");
+
+  const presetPause = createFakeElement("preset-pause");
+  presetPause.setAttribute("data-mode", "pause");
+  presetPause.setAttribute("data-minutes", "0");
+
+  const pillSprite = createFakeElement("pill-bunny-sprite");
+  let createdCount = 0;
+
+  const DateShim = class extends Date {
+    constructor(...args) { super(args.length ? args[0] : fakeNow); }
+    static now() { return fakeNow; }
+  };
+
+  const document = {
+    activeElement: null,
+    documentElement: { lang: "en" },
+    body: createFakeElement("body"),
+    createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
+    getElementById: getEl,
+    querySelectorAll(sel) {
+      if (sel === ".preset-btn") return [presetCustom, presetPause];
+      return [];
+    }
+  };
+
+  const ctx = vm.createContext({
+    window: { webkit: { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } } },
+    document,
+    Date: DateShim,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    Math, parseInt, Number, Boolean, String, Array, Object
+  });
+  ctx.window = ctx;
+  ctx.window.webkit = { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } };
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx);
+  ctx.BreakGuardianHost.applyHostState({ language: "fr" });
+
+  const tick1s = intervals.find((i) => i.ms === 1000).fn;
+
+  // 1. Invalid custom timer ("abc") must fallback safely (never NaN:NaN)
+  presetCustom.click();
+  getEl("custom-minutes-input").value = "abc";
+  getEl("btn-start").click();
+  assert.equal(getEl("pill-text").textContent, "35:00");
+  assert.equal(posted.at(-1).minutes, 35);
+
+  // 2. Stretch (-5m) AND Landing (0:00) must BOTH fire, and Mac sleep must NOT inflate elapsed time
+  fakeNow += 30 * 60_000; // 10m worked + 20m Mac sleep wall-clock
+  ctx.BreakGuardianHost.adjustForSystemSleep(1200); // 20m Mac sleep excluded -> 10m elapsed, 25m left
+  tick1s();
+  assert.equal(getEl("pill-text").textContent, "25:00");
+
+  fakeNow += 20 * 60_000; // 30m worked -> 5m left -> stretch
+  tick1s();
+  assert.equal(posted.some((m) => m.type === "enterStretch"), true);
+
+  fakeNow += 5 * 60_000; // 35m worked -> 0m left -> enterLanding MUST still fire
+  tick1s();
+  assert.equal(posted.some((m) => m.type === "enterLanding"), true);
+
+  // 3. Away recovery must NOT credit idle time on resume, and double-click save must NOT duplicate logs
+  ctx.BreakGuardianHost.enterAwayRecovery(300); // 5m away out of 35m -> 30m worked
+  getEl("btn-away-resume").click();
+  tick1s();
+  assert.equal(getEl("pill-text").textContent, "05:00"); // 35 - 30 = 5m remaining
+
+  ctx.BreakGuardianHost.enterAwayRecovery(300);
+  posted.length = 0;
+  getEl("btn-away-save").click();
+  getEl("btn-away-save").click();
+  assert.equal(posted.filter((m) => m.type === "completeInterstitial").length, 1);
+
+  // 4. Cancel/sleep from pause resets idleChoiceMode back to focus
+  getEl("btn-pause-sleep").click();
+  assert.equal(getEl("card-state-badge").textContent, "Lapin au repos");
+
+  // 5. Burrow (terrier) appears when companion is out, and notch hover does not leak listening mood to detached companion
+  posted.length = 0;
+  getEl("card-bunny-btn").click();
+  assert.equal(getEl("pill-bunny-slot").classList.contains("is-hidden"), true);
+  assert.equal(getEl("pill-burrow-img").classList.contains("is-hidden"), false);
+  assert.equal(getEl("card-burrow-slot").classList.contains("is-hidden"), false);
+  ctx.BreakGuardianHost.setProximity(true);
+  const syncMsgs = posted.filter((m) => m.type === "companionSync");
+  assert.equal(syncMsgs.every((m) => m.mood !== "listening"), true);
+});
+
+test("EN/FR language config switches pill, badges & placeholders cleanly", () => {
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, createFakeElement(id));
+    return elements.get(id);
+  };
+  const pillSprite = createFakeElement("pill-bunny-sprite");
+  let createdCount = 0;
+
+  const document = {
+    activeElement: null,
+    documentElement: { lang: "en" },
+    body: createFakeElement("body"),
+    createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
+    getElementById: getEl,
+    querySelectorAll() { return []; }
+  };
+
+  const ctx = vm.createContext({
+    window: { webkit: { messageHandlers: { guardian: { postMessage() {} } } } },
+    document,
+    Date,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    Math, parseInt, Number, Boolean, String, Array, Object
+  });
+  ctx.window = ctx;
+  ctx.window.webkit = { messageHandlers: { guardian: { postMessage() {} } } };
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx);
+
+  // Default English
+  ctx.BreakGuardianHost.setProximity(true);
+  assert.equal(getEl("pill-text").textContent, "Ready?");
+  assert.equal(getEl("card-state-badge").textContent, "Bunny resting");
+  assert.equal(getEl("btn-start").textContent, "Start focus block");
+
+  // Live switch to French
+  ctx.BreakGuardianHost.applyHostState({ language: "fr" });
+  assert.equal(document.documentElement.lang, "fr");
+  assert.equal(getEl("pill-text").textContent, "Prêt ?");
+  assert.equal(getEl("card-state-badge").textContent, "Lapin au repos");
+  assert.equal(getEl("btn-start").textContent, "Démarrer le bloc");
+});

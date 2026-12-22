@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none';" />
+  <meta name="description" content="Break Guardian Companion — Draggable floating desktop buddy." />
+  <title>Break Guardian Companion</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <link rel="stylesheet" href="companion.css" />
+</head>
+<body>
+  <div class="stage">
+    <div id="hover-pill" class="hover-pill">Zzz · dock back</div>
+    <button id="dock-btn" class="bunny-btn" type="button" data-i18n-title="companionBtnTitle" title="Click to dock bunny back (or drag to move)">
+      <div id="bunny-slot"></div>
+    </button>
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="bunny.js"></script>
+  <script src="companion.js"></script>
+</body>
+</html>

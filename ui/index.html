@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none';" />
+  <meta name="description" content="Break Guardian — Notch-native macOS focus & break companion." />
+  <title>Break Guardian</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="nook-wrapper" class="nook-wrapper is-collapsed-mode">
+    <!-- Liquid NotchNook SVG backdrop for collapsed state (top anchored at y=0, stretches seamlessly) -->
+    <svg id="nook-liquid-svg" class="nook-liquid-svg" width="256" height="40" viewBox="0 0 256 40" aria-hidden="true">
+      <path id="nook-liquid-path" d="M 12,0 L 244,0 C 235.6,0 230,5.6 230,14 C 230,22 224.5,27 216,27 L 40,27 C 31.5,27 26,22 26,14 C 26,5.6 20.4,0 12,0 Z" fill="#000000" />
+    </svg>
+
+    <!-- Left NotchNook concave liquid ear (expanded card) -->
+    <svg class="nook-ear nook-ear-left" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+      <path d="M0 0 H14 V14 C14 5.6 8.4 0 0 0 Z" fill="#000000" />
+    </svg>
+
+    <div id="island-root" class="island-root is-collapsed" data-state="sleep">
+      <!-- Ambient dark pastel blobs & riso texture -->
+      <div class="aura-blob aura-1" aria-hidden="true"></div>
+      <div class="aura-blob aura-2" aria-hidden="true"></div>
+      <div class="grain-layer" aria-hidden="true"></div>
+
+      <!-- COLLAPSED NOTCH PILL (menu-bar height) -->
+      <div id="pill-view" class="pill-view" role="button" tabindex="0" data-i18n-aria="openPillAria" aria-label="Open Break Guardian" aria-expanded="false">
+        <div class="pill-avatar" id="pill-avatar">
+          <div class="pill-bunny" id="pill-bunny-slot"></div>
+          <img id="pill-burrow-img" class="burrow-img pill-burrow is-hidden" src="assets/burrow.png" alt="" aria-hidden="true" />
+        </div>
+        <div class="pill-status">
+          <span id="pill-dot" class="status-dot"></span>
+          <span id="pill-text" class="pill-text">Zzz</span>
+        </div>
+        <button id="pill-water-btn" class="water-pill-btn" type="button" data-i18n-title="pillWaterTitle" data-i18n-aria="pillWaterTitle" title="Drank a glass of water (+1)" aria-label="Drank a glass of water (+1)">
+          <svg class="svg-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 2.2C8 2.2 3.5 7.3 3.5 10.2a4.5 4.5 0 0 0 9 0C12.5 7.3 8 2.2 8 2.2z" />
+          </svg>
+          <span id="pill-water-count">0</span>
+        </button>
+      </div>
+
+      <!-- EXPANDED DROPDOWN -->
+      <div id="card-view" class="card-view" aria-hidden="true">
+        <div class="card-header">
+          <div class="card-header-left">
+            <button id="card-bunny-btn" class="card-bunny rim-glass" type="button" title="Pop bunny out onto your desktop" aria-label="Pop bunny out onto your desktop">
+              <div id="card-bunny-slot" class="card-bunny-inner"></div>
+              <div id="card-burrow-slot" class="card-burrow-slot is-hidden">
+                <img class="burrow-img card-burrow" src="assets/burrow.png" alt="" aria-hidden="true" />
+              </div>
+            </button>
+            <div class="card-title-wrap">
+              <div id="card-state-badge" class="card-state-badge">Bunny resting</div>
+              <div id="card-subtitle" class="card-subtitle">Quiet until you start</div>
+            </div>
+          </div>
+          <div class="card-header-actions">
+            <button id="btn-switch-screen" class="icon-btn rim-glass" type="button" data-i18n-title="switchScreenTitle" data-i18n-aria="switchScreenAria" title="Switch display (or right-click pill)" aria-label="Switch display">
+              <svg class="svg-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2" y="2.5" width="12" height="8.5" rx="1.6" />
+                <path d="M5.5 13.5h5M8 11v2.5" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- VIEW 1: LAUNCH / SLEEPING -->
+        <section id="panel-idle" class="panel-section">
+          <div class="presets-row">
+            <button class="preset-btn" data-mode="focus" data-minutes="25" type="button">25m <span class="preset-sub">Sprint</span></button>
+            <button class="preset-btn is-selected" data-mode="focus" data-minutes="50" type="button">50m <span class="preset-sub">Deep</span></button>
+            <button class="preset-btn" data-mode="focus" data-minutes="custom" type="button">Custom <span class="preset-sub" data-i18n="presetCustomSub">Custom</span></button>
+            <button class="preset-btn preset-pause" data-mode="pause" data-minutes="0" type="button"><span data-i18n="presetPauseTitle">Break</span> <span class="preset-sub" data-i18n="presetFreeSub">Free</span></button>
+          </div>
+
+          <div id="custom-minutes-row" class="custom-row is-hidden">
+            <label for="custom-minutes-input" data-i18n="durationLabel">Duration (min)</label>
+            <input id="custom-minutes-input" type="number" min="1" max="180" value="35" />
+          </div>
+
+          <input id="intent-input" class="text-input" type="text" placeholder="Block intent (optional)..." maxlength="80" />
+
+          <div class="music-row">
+            <label class="toggle-label">
+              <input id="music-toggle" type="checkbox" checked />
+              <span class="toggle-switch"></span>
+              <span id="music-toggle-label" class="toggle-text">Music with block</span>
+            </label>
+            <button id="btn-open-music" class="ghost-btn" type="button" title="Open music app">
+              Music ↗
+            </button>
+          </div>
+
+          <button id="btn-start" class="primary-btn" type="button">Start focus block</button>
+          <button id="btn-eat-idle" class="carrot-btn is-hidden" type="button" data-i18n="eatBtn">Lunch break</button>
+        </section>
+
+        <!-- VIEW 2: ACTIVE FOCUS / STRETCH / OVERTIME -->
+        <section id="panel-active" class="panel-section is-hidden">
+          <div class="timer-display">
+            <div id="active-timer" class="active-timer">50:00</div>
+            <div id="active-intent" class="active-intent">Deep Design · 50 min</div>
+          </div>
+          <div class="progress-track">
+            <div id="progress-fill" class="progress-fill"></div>
+          </div>
+
+          <div class="quick-controls">
+            <button id="btn-music-toggle-live" class="chip-btn" type="button">Pause music</button>
+            <button id="btn-cancel-block" class="chip-btn chip-muted" type="button" data-i18n="cancelBtn" data-i18n-title="cancelTitle" title="Cancel without logging">Cancel</button>
+          </div>
+
+          <button id="btn-finish" class="primary-btn primary-warm" type="button" data-i18n="finishBtn">Finish -> Break</button>
+          <button id="btn-eat-active" class="carrot-btn is-hidden" type="button" data-i18n="eatBtn">Lunch break</button>
+        </section>
+
+        <!-- VIEW 3: INTERSTITIAL (FOCUS LOG + PAUSE OR LUNCH) -->
+        <section id="panel-interstitial" class="panel-section is-hidden">
+          <div class="interstitial-summary">
+            <span id="summary-duration">50 min</span> · <span id="summary-hint" class="summary-hint" data-i18n="summaryHintDefault">Block completed</span>
+          </div>
+          <input id="interstitial-note" class="text-input" type="text" data-i18n-placeholder="focusLogPlaceholder" placeholder="What did you finish? (optional)" maxlength="120" />
+
+          <div id="interstitial-pause-fields" class="panel-section">
+            <input id="interstitial-pause-intent" class="text-input" type="text" data-i18n-placeholder="pauseIntentPlaceholder" placeholder="Break intent (optional)..." maxlength="80" />
+            <div class="music-row">
+              <label class="toggle-label">
+                <input id="pause-cut-music-toggle" type="checkbox" checked />
+                <span class="toggle-switch"></span>
+                <span class="toggle-text" data-i18n="cutMusic">Stop music</span>
+              </label>
+              <button id="btn-open-music-inter" class="ghost-btn" type="button" title="Open music app">Music ↗</button>
+            </div>
+            <div class="interstitial-actions">
+              <button id="btn-sleep-instead" class="secondary-btn" type="button" data-i18n="sleepInsteadBtn">Rest</button>
+              <button id="btn-launch-pause" class="primary-btn primary-pause-cta" type="button" data-i18n="launchPauseBtn">Start break</button>
+            </div>
+          </div>
+
+          <div id="interstitial-lunch-actions" class="interstitial-actions is-hidden">
+            <button id="btn-lunch-skip-log" class="secondary-btn" type="button" data-i18n="skipLogBtn">Skip</button>
+            <button id="btn-lunch-save-log" class="primary-btn primary-carrot" type="button" data-i18n="saveLunchLogBtn">Save & Lunch</button>
+          </div>
+        </section>
+
+        <!-- VIEW 4: ACTIVE PAUSE (COUNT-UP CHRONO) -->
+        <section id="panel-pause" class="panel-section is-hidden">
+          <div class="timer-display">
+            <div id="pause-timer" class="active-timer">00:00</div>
+            <div id="pause-intent-display" class="active-intent">Break running</div>
+          </div>
+
+          <div class="quick-controls">
+            <button id="btn-pause-music-toggle" class="chip-btn" type="button">Play music</button>
+            <button id="btn-pause-sleep" class="chip-btn chip-muted" type="button" data-i18n="pauseSleepBtn" data-i18n-title="pauseSleepTitle" title="End break and let bunny rest">Go to sleep</button>
+          </div>
+
+          <button id="btn-resume-focus" class="primary-btn" type="button" data-i18n="resumeFocusBtn">Back to focus</button>
+          <button id="btn-eat-pause" class="carrot-btn is-hidden" type="button" data-i18n="eatBtn">Lunch break</button>
+        </section>
+
+        <!-- VIEW 5: AWAY AUTO-FREEZE RECOVERY -->
+        <section id="panel-away" class="panel-section is-hidden">
+          <div class="interstitial-summary">
+            <span id="away-summary-text">Session paused at 20 min</span>
+          </div>
+          <input id="away-note" class="text-input" type="text" data-i18n-placeholder="awayNotePlaceholder" placeholder="What were you up to? (optional)" maxlength="120" />
+          <button id="btn-away-save" class="primary-btn primary-pause-cta" type="button" data-i18n="awaySaveBtn">Save -> Break</button>
+          <div class="quick-controls">
+            <button id="btn-away-resume" class="chip-btn" type="button" data-i18n="awayResumeBtn">Resume block</button>
+            <button id="btn-away-cancel" class="chip-btn chip-muted" type="button" data-i18n="cancelBtn">Cancel</button>
+          </div>
+        </section>
+
+        <!-- VIEW 6: GENTLE LUNCH PROMPT (13h fallback) -->
+        <section id="panel-lunch" class="panel-section is-hidden">
+          <p class="lunch-copy" data-i18n="lunchCopy">It's past 1 PM and you haven't logged a lunch break yet.</p>
+          <div class="interstitial-actions">
+            <button id="btn-lunch-later" class="secondary-btn" type="button" data-i18n="lunchLaterBtn">Later</button>
+            <button id="btn-lunch-done" class="primary-btn primary-carrot" type="button" data-i18n="lunchDoneBtn">Taking lunch</button>
+          </div>
+        </section>
+
+        <!-- SHARED FOOTER -->
+        <div class="card-footer">
+          <button id="card-water-btn" class="footer-water-btn" type="button">
+            <svg class="svg-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 2.2C8 2.2 3.5 7.3 3.5 10.2a4.5 4.5 0 0 0 9 0C12.5 7.3 8 2.2 8 2.2z" />
+            </svg>
+            <span data-i18n="cardWaterLabel">+1 glass</span>
+            <span id="card-water-badge" class="water-count-badge">0</span>
+          </button>
+          <span id="footer-status-meta" class="footer-meta">Main</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right NotchNook concave liquid ear -->
+    <svg class="nook-ear nook-ear-right" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+      <path d="M14 0 H0 V14 C0 5.6 5.6 0 14 0 Z" fill="#000000" />
+    </svg>
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="bunny.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
