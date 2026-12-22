@@ -609,17 +609,28 @@ test("Netflix Still There check-in supports continue, craft mode, and countdown 
   assert.equal(posted.filter((m) => m.type === "stillThereExpired").length, 1);
 });
 
-test("Pre-block At Mac vs Off-screen (Craft) toggle sends craftMode flag on startBlock", () => {
+test("Pre-block Off-screen toggle sends craftMode flag on startBlock without mentioning Craft", () => {
   const posted = [];
   const elements = new Map();
   const getEl = (id) => {
-    if (!elements.has(id)) elements.set(id, createFakeElement(id));
+    if (!elements.has(id)) {
+      const el = createFakeElement(id);
+      if (id === "offline-toggle") {
+        const origAdd = el.addEventListener.bind(el);
+        const changeListeners = [];
+        el.addEventListener = (evt, fn) => {
+          if (evt === "change") changeListeners.push(fn);
+          origAdd(evt, fn);
+        };
+        el.toggle = (val) => {
+          el.checked = Boolean(val);
+          changeListeners.forEach((fn) => fn());
+        };
+      }
+      elements.set(id, el);
+    }
     return elements.get(id);
   };
-  const modeScreen = createFakeElement("btn-mode-screen");
-  modeScreen.setAttribute("data-work-mode", "screen");
-  const modeOffline = createFakeElement("btn-mode-offline");
-  modeOffline.setAttribute("data-work-mode", "offline");
   const pillSprite = createFakeElement("pill-bunny-sprite");
   let createdCount = 0;
 
@@ -631,10 +642,7 @@ test("Pre-block At Mac vs Off-screen (Craft) toggle sends craftMode flag on star
       body: createFakeElement("body"),
       createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
       getElementById: getEl,
-      querySelectorAll(sel) {
-        if (sel === ".work-mode-btn") return [modeScreen, modeOffline];
-        return [];
-      }
+      querySelectorAll() { return []; }
     },
     Date,
     setTimeout: () => 0,
@@ -652,8 +660,8 @@ test("Pre-block At Mac vs Off-screen (Craft) toggle sends craftMode flag on star
   vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx);
   ctx.BreakGuardianHost.applyHostState({ language: "fr" });
 
-  // Select Off-screen (Craft) before starting focus block
-  modeOffline.click();
+  // Default starts with craftMode: false, toggling Session hors ordi starts with craftMode: true
+  getEl("offline-toggle").toggle(true);
   getEl("btn-start").click();
   const startMsg = posted.find((m) => m.type === "startBlock");
   assert.ok(startMsg);

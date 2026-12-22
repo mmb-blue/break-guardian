@@ -25,7 +25,7 @@
 
   const presetBtns = Array.from(document.querySelectorAll(".preset-btn"));
   const workModeRow = document.getElementById("work-mode-row");
-  const workModeBtns = Array.from(document.querySelectorAll(".work-mode-btn"));
+  const offlineToggle = document.getElementById("offline-toggle");
   const customMinutesRow = document.getElementById("custom-minutes-row");
   const customMinutesInput = document.getElementById("custom-minutes-input");
   const intentInput = document.getElementById("intent-input");
@@ -230,9 +230,7 @@
     presetBtns.forEach((b) => {
       b.classList.toggle("is-selected", b.getAttribute("data-minutes") === "50");
     });
-    workModeBtns.forEach((b) => {
-      b.classList.toggle("is-selected", b.getAttribute("data-work-mode") === "screen");
-    });
+    if (offlineToggle) offlineToggle.checked = false;
     if (workModeRow) workModeRow.classList.remove("is-hidden");
     state.selectedMinutes = 50;
     state.isCustomMode = false;
@@ -654,16 +652,12 @@
     }
   });
 
-  workModeBtns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const mode = btn.getAttribute("data-work-mode") === "offline" ? "offline" : "screen";
-      state.workMode = mode;
-      workModeBtns.forEach((b) => {
-        b.classList.toggle("is-selected", b.getAttribute("data-work-mode") === mode);
-      });
-      render();
+  if (offlineToggle) {
+    offlineToggle.checked = false;
+    offlineToggle.addEventListener("change", () => {
+      state.workMode = offlineToggle.checked ? "offline" : "screen";
     });
-  });
+  }
 
   document.getElementById("btn-open-music").addEventListener("click", () => sendToHost({ type: "openMusicApp" }));
   document.getElementById("btn-open-music-inter").addEventListener("click", () => sendToHost({ type: "openMusicApp" }));

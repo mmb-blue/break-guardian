@@ -503,41 +503,6 @@ body.browser-preview {
 
 .text-input::placeholder { color: rgba(246, 244, 239, 0.36); }
 
-/* WORK MODE (AT MAC / OFF-SCREEN) */
-.work-mode-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 5px;
-  padding: 3px;
-  border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.work-mode-btn {
-  padding: 5px 8px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
-}
-
-.work-mode-btn:hover {
-  color: var(--text-main);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.work-mode-btn.is-selected {
-  color: var(--accent-focus);
-  background: rgba(167, 243, 208, 0.14);
-  border-color: rgba(167, 243, 208, 0.36);
-}
-
 /* MUSIC ROW */
 .music-row {
   display: flex;

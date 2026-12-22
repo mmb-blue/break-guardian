@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.3.3 — 2026-12-22
+
+### Changed
+- **Minimal Off-screen toggle:** Replaced the heavy segmented `At Mac / Off-screen (Craft)` box with a quiet native toggle (`Session hors ordi` / `Off-screen session`) matching `Music with block`, applicable to reading, journaling, sketching, or any away-from-Mac focus work.
+
 ## v2.3.2 — 2026-12-22
 
 ### Added
