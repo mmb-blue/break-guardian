@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.5.4 — 2026-12-22
+
+### Improved
+- **Gear update badge alignment:** Anchored the mint notification dot cleanly onto the top-right corner edge of the `⚙️` button box instead of sitting over the gear cog.
+- **Cleaner detached bunny hover pill:** Kept the companion pill strictly focused on live timer/state (`Zzz` / `24:19` + `◉` corner reset) without misleading `"dock back"` / `"rentrer"` text, keeping `"Return to burrow"` as a light tooltip on the bunny itself.
+
 ## v2.5.3 — 2026-12-22
 
 ### Fixed & Added

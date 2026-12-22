@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-2.5.3}"
+VERSION="${1:-2.5.4}"
 CLEAN_VERSION="${VERSION#v}"
 if [[ ! "$CLEAN_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
   echo "❌ Invalid release version '$VERSION' (expected numeric semver like 2.5.1)" >&2
@@ -191,13 +191,20 @@ Break Guardian — First Launch Guide (Unsigned Indie App)
 TXT
 touch "$DMG_STAGE/.metadata_never_index"
 DMG_BUILT=0
-for attempt in 1 2 3; do
-  if hdiutil create -volname "Break Guardian" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null 2>&1; then
+if diskutil image create from --help >/dev/null 2>&1; then
+  if diskutil image create from --volumeName "Break Guardian" --format UDZO "$DMG_STAGE" "$DMG_PATH" >/dev/null 2>&1; then
     DMG_BUILT=1
-    break
   fi
-  sleep 2
-done
+fi
+if [[ "$DMG_BUILT" -ne 1 ]]; then
+  for attempt in 1 2 3; do
+    if hdiutil create -volname "Break Guardian" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null 2>&1; then
+      DMG_BUILT=1
+      break
+    fi
+    sleep 2
+  done
+fi
 if [[ "$DMG_BUILT" -ne 1 ]]; then
   hdiutil create -volname "Break Guardian" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH"
 fi

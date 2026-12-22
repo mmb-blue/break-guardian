@@ -132,8 +132,8 @@
     screenIndex: 1,
     screenLabel: "Main",
     updateStatus: {
-      currentVersion: "2.5.3",
-      latestVersion: "2.5.3",
+      currentVersion: "2.5.4",
+      latestVersion: "2.5.4",
       updateAvailable: false,
       state: "idle",
       message: ""
@@ -476,7 +476,7 @@
 
       settingsUpdateRow.classList.toggle("is-hidden", state.isSetupMode);
       const upd = state.updateStatus || {};
-      const curVer = upd.currentVersion || "2.5.3";
+      const curVer = upd.currentVersion || "2.5.4";
       const latVer = upd.latestVersion || curVer;
       if (upd.state === "installing") {
         setUpdateStatus.textContent = tr("updateAvailableText", { ver: latVer, cur: curVer });

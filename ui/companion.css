@@ -49,7 +49,6 @@ html, body {
   background: rgba(8, 10, 16, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.16);
   color: #f6f4ef;
-  cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -62,6 +61,7 @@ html, body {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  cursor: default;
 }
 
 .corner-reset-btn {
@@ -69,15 +69,14 @@ html, body {
   padding: 0;
   flex-shrink: 0;
   color: #a7f3d0;
+  cursor: pointer;
 }
 
-.hover-pill:hover,
 .corner-reset-btn:hover {
   background: rgba(24, 29, 44, 0.94);
   border-color: rgba(255, 255, 255, 0.28);
 }
 
-.hover-pill:active,
 .corner-reset-btn:active {
   transform: scale(0.93);
 }

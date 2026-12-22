@@ -129,10 +129,9 @@
       awaySummary: "Away ~{away} min · Paused at {worked} min",
 
       // Companion
-      companionPillDefault: "Zzz · dock back",
-      companionPillTimer: "{timer} · dock back",
-      companionBtnTitle: "Click to dock bunny back (or drag to move)",
-      companionDockTitle: "Dock bunny back into notch",
+      companionPillDefault: "Zzz",
+      companionPillTimer: "{timer}",
+      companionBtnTitle: "Return to burrow (drag to move)",
       companionResetTitle: "Reset to bottom-right",
       companionResetAria: "Reset bunny to bottom-right corner"
     },
@@ -262,10 +261,9 @@
       summaryHintDone: "Bloc bouclé",
       awaySummary: "Absence ~{away} min · Figé à {worked} min",
 
-      companionPillDefault: "Zzz · rentrer",
-      companionPillTimer: "{timer} · rentrer",
-      companionBtnTitle: "Cliquer pour faire rentrer le lapin (ou glisser pour déplacer)",
-      companionDockTitle: "Rentrer le lapin dans son terrier",
+      companionPillDefault: "Zzz",
+      companionPillTimer: "{timer}",
+      companionBtnTitle: "Rentrer dans le terrier (glisser pour déplacer)",
       companionResetTitle: "Remettre en bas à droite",
       companionResetAria: "Remettre le lapin en bas à droite"
     }

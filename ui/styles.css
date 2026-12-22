@@ -826,13 +826,14 @@ body.browser-preview {
 
 .gear-update-dot {
   position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 6px;
-  height: 6px;
+  top: -2px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--accent-focus);
-  box-shadow: 0 0 0 1.5px rgba(7, 9, 15, 0.92);
+  box-shadow: 0 0 0 1.5px rgba(7, 9, 15, 0.94);
+  pointer-events: none;
 }
 
 .footer-gear-btn.is-active {

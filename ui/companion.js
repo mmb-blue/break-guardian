@@ -24,7 +24,7 @@
       i18n.applyStatic(hostLang);
       hoverPill.textContent = i18n.t(hostLang, "companionPillTimer", { timer: lastTimer });
     } else {
-      hoverPill.textContent = `${lastTimer} · dock back`;
+      hoverPill.textContent = lastTimer;
     }
   }
 
@@ -102,10 +102,6 @@
     postCompanion({ type: "dockBack" });
   });
 
-  if (hoverPill) {
-    hoverPill.addEventListener("click", () => postCompanion({ type: "dockBack" }));
-  }
-
   if (resetCornerBtn) {
     resetCornerBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -131,7 +127,7 @@
         lastTimer = payload.timer;
         hoverPill.textContent = i18n
           ? i18n.t(hostLang, "companionPillTimer", { timer: lastTimer })
-          : `${lastTimer} · dock back`;
+          : lastTimer;
       }
       if (typeof payload.mood === "string" && payload.mood && payload.mood !== hostMood) {
         hostMood = payload.mood;

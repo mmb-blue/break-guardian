@@ -353,10 +353,16 @@ final class QARunner: NSObject, WKNavigationDelegate {
         assert(waitUntil(0.5) { self.recorder.count(of: "resetCorner") == 1 && self.recorder.count(of: "dockBack") == 0 }, "Reset corner button must emit resetCorner without dockBack")
 
         // Approach wake on detached companion (even before cursor enters window)
-        _ = eval("window.CompanionHost.setProximity(true, true);")
-        _ = waitUntil(0.2) { false }
+        _ = eval("document.querySelector('.hover-bar').style.transition = 'none'; window.CompanionHost.setProximity(true, true);")
+        _ = waitUntil(0.15) { false }
+        let hoverPillText = eval("document.getElementById('hover-pill')?.textContent") as? String ?? ""
+        assert(hoverPillText == "24:19", "Companion hover pill must show pure timer without 'dock back'/'rentrer', got '\(hoverPillText)'")
+        let hoverBarOpacity = eval("getComputedStyle(document.querySelector('.hover-bar')).opacity") as? String ?? "0"
+        assert(hoverBarOpacity == "1", "Companion hover bar must become visible on .is-hovering, got opacity=\(hoverBarOpacity)")
+        let hoverBarOverflow = eval("document.querySelector('.hover-bar').getBoundingClientRect().right > 144") as? Bool ?? true
+        assert(!hoverBarOverflow, "Companion hover bar + reset button must fit within 144px panel")
         snapshot("qa_5b_companion_hover.png")
-        _ = eval("window.CompanionHost.setProximity(true, false);")
+        _ = eval("document.querySelector('.hover-bar').style.transition = ''; window.CompanionHost.setProximity(true, false);")
         let compApproachMood = eval("document.querySelector('#bunny-slot .bunny-sprite')?.getAttribute('data-mood')") as? String
         let compApproachHoverClass = eval("document.querySelector('.stage').classList.contains('is-hovering')") as? Bool ?? true
         assert(compApproachMood == "listening", "Companion MUST enter listening/interrogation on approach, got \(compApproachMood ?? "nil")")
