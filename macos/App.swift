@@ -4,6 +4,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var controller: IslandWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let bundleId = Bundle.main.bundleIdentifier {
+            let myPid = ProcessInfo.processInfo.processIdentifier
+            let others = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId)
+                .filter { $0.processIdentifier != myPid }
+            if !others.isEmpty {
+                NSApp.terminate(nil)
+                return
+            }
+        }
         NSApplication.shared.setActivationPolicy(.accessory)
         installEditMenu()
 

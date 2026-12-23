@@ -298,8 +298,13 @@ final class SystemBridge {
                 }
                 return
             }
-            // Third-party players (e.g. ytm-rs) stay in background (never activate window on play).
-            self.openMusicApp(activate: false)
+            // Never call openMusicApp when already running (it triggers macOS reopen & raises the window).
+            let alreadyRunning = !NSWorkspace.shared.runningApplications
+                .filter { $0.bundleIdentifier == bundleId }
+                .isEmpty
+            if !alreadyRunning {
+                self.openMusicApp(activate: false)
+            }
             let appName = self.config.musicAppName.isEmpty ? bundleId : self.config.musicAppName
             onWarmupNeeded?(appName)
         }

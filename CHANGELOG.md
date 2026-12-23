@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.6.3 — 2026-12-23
+
+### Fixed
+- **Single-instance guard & cleaner auto-updater relaunch:** Added a bundle-level single-instance guard in `AppDelegate` so two Break Guardian islands can never stack on the notch, and removed `-n` from `AppUpdater`'s relaunch `/usr/bin/open`.
+- **Zero window popup when music app is already running:** `playConfiguredOrWarmup` no longer calls `NSWorkspace.openApplication` if the configured player (`ytm-rs`) is already running, preventing macOS reopen (`rapp`) from raising the window in front of your workspace.
+
 ## v2.6.2 — 2026-12-23
 
 ### Improved

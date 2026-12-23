@@ -509,7 +509,7 @@ final class AppUpdater {
         fi
         /usr/bin/xattr -dr com.apple.quarantine "$FINAL_TARGET" 2>/dev/null || true
         rm -rf "$STAGE_DIR"
-        /usr/bin/open -n "$FINAL_TARGET"
+        /usr/bin/open "$FINAL_TARGET"
         """
         let helper = Process()
         helper.executableURL = URL(fileURLWithPath: "/bin/sh")
