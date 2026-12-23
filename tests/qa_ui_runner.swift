@@ -352,22 +352,38 @@ final class QARunner: NSObject, WKNavigationDelegate {
         _ = eval("document.getElementById('reset-corner-btn').click();")
         assert(waitUntil(0.5) { self.recorder.count(of: "resetCorner") == 1 && self.recorder.count(of: "dockBack") == 0 }, "Reset corner button must emit resetCorner without dockBack")
 
-        // Approach wake on detached companion (even before cursor enters window)
-        _ = eval("document.querySelector('.hover-bar').style.transition = 'none'; window.CompanionHost.setProximity(true, true);")
+        // Approach wake on detached companion (pill text always visible; reset button appears only on hover)
+        _ = eval("window.CompanionHost.setProximity(false, false);")
+        _ = waitUntil(0.18) { false }
+        let idleHoverBarOpacity = eval("getComputedStyle(document.querySelector('.hover-bar')).opacity") as? String ?? "0"
+        let idleResetOpacity = eval("getComputedStyle(document.getElementById('reset-corner-btn')).opacity") as? String ?? "1"
+        assert(idleHoverBarOpacity == "1", "Companion text pill must remain visible even when not hovering, got opacity=\(idleHoverBarOpacity)")
+        assert(idleResetOpacity == "0", "Companion reset button must stay hidden when not hovering, got opacity=\(idleResetOpacity)")
+
+        _ = eval("document.querySelector('.hover-bar').style.transition = 'none'; document.getElementById('reset-corner-btn').style.transition = 'none'; window.CompanionHost.setProximity(true, true);")
         _ = waitUntil(0.15) { false }
         let hoverPillText = eval("document.getElementById('hover-pill')?.textContent") as? String ?? ""
         assert(hoverPillText == "24:19", "Companion hover pill must show pure timer without 'dock back'/'rentrer', got '\(hoverPillText)'")
         let hoverBarOpacity = eval("getComputedStyle(document.querySelector('.hover-bar')).opacity") as? String ?? "0"
         assert(hoverBarOpacity == "1", "Companion hover bar must become visible on .is-hovering, got opacity=\(hoverBarOpacity)")
+        let hoverResetOpacity = eval("getComputedStyle(document.getElementById('reset-corner-btn')).opacity") as? String ?? "0"
+        let hoverResetWidth = eval("document.getElementById('reset-corner-btn').getBoundingClientRect().width") as? Double ?? 0
+        assert(hoverResetOpacity == "1" && hoverResetWidth >= 21.5, "Companion reset button must reveal at full width on hover, got opacity=\(hoverResetOpacity) width=\(hoverResetWidth)")
         let hoverBarOverflow = eval("document.querySelector('.hover-bar').getBoundingClientRect().right > 144") as? Bool ?? true
         assert(!hoverBarOverflow, "Companion hover bar + reset button must fit within 144px panel")
         snapshot("qa_5b_companion_hover.png")
-        _ = eval("document.querySelector('.hover-bar').style.transition = ''; window.CompanionHost.setProximity(true, false);")
+        _ = eval("window.CompanionHost.setProximity(true, false);")
+        _ = waitUntil(0.12) { false }
         let compApproachMood = eval("document.querySelector('#bunny-slot .bunny-sprite')?.getAttribute('data-mood')") as? String
         let compApproachHoverClass = eval("document.querySelector('.stage').classList.contains('is-hovering')") as? Bool ?? true
+        let compApproachPillOpacity = eval("getComputedStyle(document.querySelector('.hover-bar')).opacity") as? String ?? "0"
+        let compApproachResetOpacity = eval("getComputedStyle(document.getElementById('reset-corner-btn')).opacity") as? String ?? "1"
         assert(compApproachMood == "listening", "Companion MUST enter listening/interrogation on approach, got \(compApproachMood ?? "nil")")
         assert(!compApproachHoverClass, "Approach alone must not force .is-hovering pill")
-        _ = eval("window.CompanionHost.setProximity(false, false);")
+        assert(compApproachPillOpacity == "1", "Approach state must keep text pill visible, got opacity=\(compApproachPillOpacity)")
+        assert(compApproachResetOpacity == "0", "Approach alone must keep reset button hidden, got opacity=\(compApproachResetOpacity)")
+        _ = eval("document.querySelector('.hover-bar').style.transition = ''; document.getElementById('reset-corner-btn').style.transition = ''; window.CompanionHost.setProximity(false, false);")
+        _ = waitUntil(0.15) { false }
         let compApproachLeaveMood = eval("document.querySelector('#bunny-slot .bunny-sprite')?.getAttribute('data-mood')") as? String
         assert(compApproachLeaveMood == "focus", "Companion must return to focus after leaving approach box, got \(compApproachLeaveMood ?? "nil")")
         snapshot("qa_5_companion.png")

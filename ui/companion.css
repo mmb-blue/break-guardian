@@ -26,19 +26,18 @@ html, body {
 }
 
 .hover-bar {
-  opacity: 0;
-  transform: translateY(4px);
-  transition: opacity 180ms ease, transform 180ms ease;
+  opacity: 1;
+  transform: translateY(0);
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
+  gap: 0;
   pointer-events: none;
 }
 
 .stage:hover .hover-bar,
 .stage.is-hovering .hover-bar {
-  opacity: 1;
-  transform: translateY(0);
+  gap: 4px;
   pointer-events: auto;
 }
 
@@ -52,7 +51,7 @@ html, body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease, width 120ms ease, opacity 120ms ease, border-width 120ms ease;
 }
 
 .hover-pill {
@@ -65,11 +64,23 @@ html, body {
 }
 
 .corner-reset-btn {
-  width: 22px;
+  width: 0;
   padding: 0;
+  border-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
   flex-shrink: 0;
   color: #a7f3d0;
   cursor: pointer;
+}
+
+.stage:hover .corner-reset-btn,
+.stage.is-hovering .corner-reset-btn {
+  width: 22px;
+  border-width: 1px;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .corner-reset-btn:hover {
