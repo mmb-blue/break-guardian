@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 struct GuardianConfig: Codable {
-    static let appVersion = "2.6.0"
+    static let appVersion = "2.6.1"
 
     var language: String
     var obsidianDailyDir: String
@@ -54,7 +54,7 @@ struct GuardianConfig: Codable {
         idlePauseSeconds: 300,
         stillThereCountdownSeconds: 60,
         landingVolumeRatio: 0.55,
-        alarmVolume: 55,
+        alarmVolume: 80,
         lunchPromptHour: 13,
         lunchPromptMinute: 0
     )
@@ -73,7 +73,7 @@ struct GuardianConfig: Codable {
         idlePauseSeconds: Int,
         stillThereCountdownSeconds: Int = 60,
         landingVolumeRatio: Double,
-        alarmVolume: Int = 55,
+        alarmVolume: Int = 80,
         lunchPromptHour: Int,
         lunchPromptMinute: Int
     ) {

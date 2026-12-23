@@ -298,8 +298,8 @@ final class SystemBridge {
                 }
                 return
             }
-            // Third-party players (e.g. ytm-rs) cannot receive targeted kMRPlay cold without waking Apple Music.
-            self.openMusicApp(activate: true)
+            // Third-party players (e.g. ytm-rs) stay in background (never activate window on play).
+            self.openMusicApp(activate: false)
             let appName = self.config.musicAppName.isEmpty ? bundleId : self.config.musicAppName
             onWarmupNeeded?(appName)
         }
@@ -423,11 +423,11 @@ final class SystemBridge {
                     if playing {
                         self.sendMediaCommand(1) // kMRPause at 0 volume
                     }
-                    if let vol = restoreVol {
-                        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                            self?.setOutputVolume(vol)
-                        }
-                    }
+                    self.ringDecoupledAlarm(
+                        doubleSalve: false,
+                        resumeMusicAfter: false,
+                        overrideRestoreVolume: restoreVol
+                    )
                 }
             }
         }
@@ -511,12 +511,13 @@ final class SystemBridge {
         }
     }
 
-    private func ringDecoupledAlarm(doubleSalve: Bool, resumeMusicAfter: Bool) {
+    private func ringDecoupledAlarm(doubleSalve: Bool, resumeMusicAfter: Bool, overrideRestoreVolume: Int? = nil) {
         guard !isMicrophoneInUse() else { return }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self = self else { return }
             let preChimeVol = self.readOutputVolume()
-            let alarmFloor = max(preChimeVol ?? 0, self.config.alarmVolume)
+            let restoreTarget = overrideRestoreVolume ?? preChimeVol
+            let alarmFloor = max(restoreTarget ?? 0, self.config.alarmVolume)
             let raisedForAlarm = preChimeVol != nil && alarmFloor > (preChimeVol ?? 0)
 
             self.volumeLock.lock()
@@ -533,14 +534,14 @@ final class SystemBridge {
                 self?.playGentleChime(doubleSalve: doubleSalve)
             }
 
-            let chimeDuration: TimeInterval = doubleSalve ? 3.35 : 1.75
+            let chimeDuration: TimeInterval = doubleSalve ? 3.15 : 1.75
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + chimeDuration) { [weak self] in
                 guard let self = self else { return }
                 self.volumeLock.lock()
                 let stillValid = (self.alarmGeneration == myAlarmGen)
                 self.isAlarmRinging = false
                 self.volumeLock.unlock()
-                if stillValid, raisedForAlarm, let restoreVol = preChimeVol {
+                if stillValid, let restoreVol = restoreTarget {
                     self.setOutputVolume(restoreVol)
                 }
                 if resumeMusicAfter {
@@ -561,14 +562,12 @@ final class SystemBridge {
             self.activeChimeSounds.forEach { $0.stop() }
             self.activeChimeSounds.removeAll()
 
-            // Purr -> louder Submarine (double salve when doubleSalve is true)
+            // Pure Submarine alert for all alarms (single at landing 00:00, double for 3m pause & check-in)
             var schedule: [(TimeInterval, [String], Float)] = [
-                (0.0, ["Purr", "Tink", "Glass"], 0.72),
-                (0.20, ["Submarine", "Hero", "Ping"], 1.0)
+                (0.0, ["Submarine", "Hero", "Ping"], 1.0)
             ]
             if doubleSalve {
-                schedule.append((1.65, ["Purr", "Tink", "Glass"], 0.72))
-                schedule.append((1.85, ["Submarine", "Hero", "Ping"], 1.0))
+                schedule.append((1.45, ["Submarine", "Hero", "Ping"], 1.0))
             }
 
             for (delay, candidates, noteVol) in schedule {

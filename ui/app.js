@@ -136,8 +136,8 @@
     screenIndex: 1,
     screenLabel: "Main",
     updateStatus: {
-      currentVersion: "2.6.0",
-      latestVersion: "2.6.0",
+      currentVersion: "2.6.1",
+      latestVersion: "2.6.1",
       updateAvailable: false,
       state: "idle",
       message: ""
@@ -480,7 +480,7 @@
 
       settingsUpdateRow.classList.toggle("is-hidden", state.isSetupMode);
       const upd = state.updateStatus || {};
-      const curVer = upd.currentVersion || "2.6.0";
+      const curVer = upd.currentVersion || "2.6.1";
       const latVer = upd.latestVersion || curVer;
       if (upd.state === "installing") {
         setUpdateStatus.textContent = tr("updateAvailableText", { ver: latVer, cur: curVer });
@@ -1199,6 +1199,8 @@
 
       if (remaining <= 0 && state.phase !== "overtime") {
         state.phase = "overtime";
+        state.musicPlaying = false;
+        state.lastLocalMusicAt = Date.now();
         if (!state.landingSignaled) {
           state.landingSignaled = true;
           sendToHost({ type: "enterLanding" });

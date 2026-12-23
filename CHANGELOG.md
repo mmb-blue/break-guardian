@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.6.1 — 2026-12-23
+
+### Fixed & Improved
+- **Pure `Submarine` alarm on every alert (including `00:00` landing):** Removed `Purr` / `Glass` / `Hero` chimes in favor of pure **`Submarine`** across all alarms (`LANDING_REACHED` at `00:00`, `3 min` break milestone, and `"Still there?"`) with a louder dedicated alarm floor (`alarm_volume: 80`).
+- **Silent background music handling (`ytm-rs`):** Changed `playConfiguredOrWarmup` to launch/wake third-party music apps with `activate: false` so pressing Play never pulls the `ytm-rs` window over your workspace (explicit `↗` button still opens it in front).
+- **Smooth overtime resume state:** Immediately flips the live music control to *Play music* upon `00:00` landing pause so resuming music while finishing a task in overtime takes 1 click.
+
 ## v2.6.0 — 2026-12-23
 
 ### Added
