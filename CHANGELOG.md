@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.6.2 — 2026-12-23
+
+### Improved
+- **Clearer FR/EN microcopy:** Renamed `"Musique avec le bloc"` / `"Music with block"` to **`Avec musique`** / **`With music`**, and `"J'ai fini → Pause"` / `"Finish -> Break"` to **`J'ai fini`** / **`Finish block`** so chaining into another focus block from the wrap-up view feels obvious.
+
 ## v2.6.1 — 2026-12-23
 
 ### Fixed & Improved
