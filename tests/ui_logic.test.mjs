@@ -514,14 +514,14 @@ test("EN/FR language config switches pill, badges & placeholders cleanly", () =>
   ctx.BreakGuardianHost.setProximity(true);
   assert.equal(getEl("pill-text").textContent, "Ready?");
   assert.equal(getEl("card-state-badge").textContent, "Bunny resting");
-  assert.equal(getEl("btn-start").textContent, "Start focus block");
+  assert.equal(getEl("btn-start").textContent, "Start focus");
 
   // Live switch to French
   ctx.BreakGuardianHost.applyHostState({ language: "fr" });
   assert.equal(document.documentElement.lang, "fr");
   assert.equal(getEl("pill-text").textContent, "Prêt ?");
   assert.equal(getEl("card-state-badge").textContent, "Lapin au repos");
-  assert.equal(getEl("btn-start").textContent, "Démarrer le bloc");
+  assert.equal(getEl("btn-start").textContent, "C'est parti");
 });
 
 test("Netflix Still There check-in supports continue, craft mode, and countdown expiry", () => {

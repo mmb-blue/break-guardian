@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:-2.6.3}"
+VERSION="${1:-2.6.4}"
 CLEAN_VERSION="${VERSION#v}"
 if [[ ! "$CLEAN_VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
   echo "❌ Invalid release version '$VERSION' (expected numeric semver like 2.5.1)" >&2

@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.6.4 — 2026-12-23
+
+### Fixed & Improved
+- **Reliable background Play/Pause on macOS 27 (ad-hoc `.app` fix):** Replaced the blocked `MRMediaRemoteGetNowPlayingApplicationPID` read inside ad-hoc bundles with public `CoreAudio` session presence (`coreAudioMusicState`), plus a post-pause CoreAudio tail guard (`suppressCoreAudioUntilDrop`) so the button flips straight to **Play music** upon `00:00` landing and resumes `ytm-rs` silently in the background.
+- **Cleaner French & English button/subtitle copy:** Renamed *"Démarrer le bloc"* / *"Start focus block"* to **`C'est parti`** / **`Start focus`**, and shortened `subOvertime` to **`Temps en plus (+{mmss})`** so it fits without ellipsis.
+
 ## v2.6.3 — 2026-12-23
 
 ### Fixed

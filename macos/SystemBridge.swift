@@ -11,6 +11,8 @@ final class SystemBridge {
     private var fadeGeneration: UInt64 = 0
     private var alarmGeneration: UInt64 = 0
     private var isAlarmRinging: Bool = false
+    private var suppressCoreAudioUntilDrop: Bool = false
+    private var suppressCoreAudioDeadline: Date = .distantPast
     private var pendingFadeItems: [DispatchWorkItem] = []
     private let waterQueue = DispatchQueue(label: "breakGuardian.waterState")
     private var musicPrefEnabled: Bool
@@ -143,7 +145,7 @@ final class SystemBridge {
 
     // MARK: - Music Control (ytm-rs + CoreAudio Output + MediaRemote + Volume Fade/Restore)
     @available(macOS 14.2, *)
-    private func isMusicAppOutputRunningCoreAudio(configuredOnly: Bool = false) -> Bool? {
+    private func coreAudioMusicState(configuredOnly: Bool = false) -> (configuredPresent: Bool, anyRunning: Bool)? {
         var listAddr = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyProcessObjectList,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -167,19 +169,12 @@ final class SystemBridge {
         if !configuredBundle.isEmpty {
             musicBundles.insert(configuredBundle)
         }
-        guard !musicBundles.isEmpty else { return false }
+        guard !musicBundles.isEmpty else { return (false, false) }
+
+        var configuredPresent = false
+        var anyRunning = false
 
         for procID in procs {
-            var outAddr = AudioObjectPropertyAddress(
-                mSelector: kAudioProcessPropertyIsRunningOutput,
-                mScope: kAudioObjectPropertyScopeGlobal,
-                mElement: kAudioObjectPropertyElementMain
-            )
-            var isOut: UInt32 = 0
-            var outSize = UInt32(MemoryLayout<UInt32>.size)
-            guard AudioObjectGetPropertyData(procID, &outAddr, 0, nil, &outSize, &isOut) == noErr,
-                  isOut != 0 else { continue }
-
             var bidAddr = AudioObjectPropertyAddress(
                 mSelector: kAudioProcessPropertyBundleID,
                 mScope: kAudioObjectPropertyScopeGlobal,
@@ -187,19 +182,47 @@ final class SystemBridge {
             )
             var bidRef: Unmanaged<CFString>?
             var bidSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-            if AudioObjectGetPropertyData(procID, &bidAddr, 0, nil, &bidSize, &bidRef) == noErr,
-               let bundleID = bidRef?.takeRetainedValue() as String?,
-               musicBundles.contains(bundleID) {
-                return true
+            guard AudioObjectGetPropertyData(procID, &bidAddr, 0, nil, &bidSize, &bidRef) == noErr,
+                  let bundleID = bidRef?.takeRetainedValue() as String?,
+                  musicBundles.contains(bundleID) else { continue }
+
+            if !configuredBundle.isEmpty && bundleID == configuredBundle {
+                configuredPresent = true
+            }
+
+            var outAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioProcessPropertyIsRunningOutput,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            var isOut: UInt32 = 0
+            var outSize = UInt32(MemoryLayout<UInt32>.size)
+            if AudioObjectGetPropertyData(procID, &outAddr, 0, nil, &outSize, &isOut) == noErr,
+               isOut != 0 {
+                anyRunning = true
             }
         }
-        return false
+        return (configuredPresent, anyRunning)
     }
 
     func checkIsMediaPlaying(completion: @escaping (Bool) -> Void) {
-        if #available(macOS 14.2, *), let caPlaying = isMusicAppOutputRunningCoreAudio() {
+        if #available(macOS 14.2, *), let ca = coreAudioMusicState() {
+            volumeLock.lock()
+            let suppressed: Bool
+            if !ca.anyRunning {
+                suppressCoreAudioUntilDrop = false
+                suppressed = false
+            } else if suppressCoreAudioUntilDrop && Date() < suppressCoreAudioDeadline {
+                suppressed = true
+            } else {
+                suppressCoreAudioUntilDrop = false
+                suppressed = false
+            }
+            volumeLock.unlock()
+
+            let effective = ca.anyRunning && !suppressed
             DispatchQueue.main.async {
-                completion(caPlaying)
+                completion(effective)
             }
             return
         }
@@ -219,6 +242,16 @@ final class SystemBridge {
     }
 
     private func sendMediaCommand(_ command: UInt32) {
+        volumeLock.lock()
+        if command == 0 {
+            suppressCoreAudioUntilDrop = false
+            suppressCoreAudioDeadline = .distantPast
+        } else if command == 1 {
+            suppressCoreAudioUntilDrop = true
+            suppressCoreAudioDeadline = Date().addingTimeInterval(75)
+        }
+        volumeLock.unlock()
+
         guard let handle = mediaRemoteHandle,
               let sym = dlsym(handle, "MRMediaRemoteSendCommand") else { return }
         let fn = unsafeBitCast(sym, to: MRSendCmdFn.self)
@@ -259,7 +292,7 @@ final class SystemBridge {
             DispatchQueue.main.async { completion(false) }
             return
         }
-        if #available(macOS 14.2, *), let caPlaying = isMusicAppOutputRunningCoreAudio(configuredOnly: true), caPlaying {
+        if #available(macOS 14.2, *), let ca = coreAudioMusicState(configuredOnly: true), ca.configuredPresent {
             DispatchQueue.main.async { completion(true) }
             return
         }
