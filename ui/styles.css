@@ -1069,17 +1069,35 @@ body.browser-preview {
   pointer-events: none;
 }
 
-/* Subtle phase tinting on bunny sprite (pause/sleep stay untouched; row 3 already carries warm peach) */
+/* Subtle phase tinting on bunny sprite (pause/sleep stay untouched; per-row calibration keeps R2/R3/R7/R8/R9 matched on light & dark UI) */
 .island-root[data-state="focus"] .bunny-sprite {
-  filter: sepia(0.05) hue-rotate(26deg) saturate(1.07);
+  filter: sepia(0.05) saturate(1.07) hue-rotate(26deg);
 }
 
-.island-root[data-state="stretch"] .bunny-sprite:not([data-row="3"]) {
-  filter: sepia(0.6) saturate(1.45) hue-rotate(-28deg) brightness(1.01);
+.island-root[data-state="focus"] .bunny-sprite[data-row="9"] {
+  filter: saturate(1.08) hue-rotate(18deg) brightness(0.97) contrast(1.06);
+}
+
+.island-root[data-state="focus"] .bunny-sprite[data-row="7"] {
+  filter: saturate(1.08) hue-rotate(16deg) brightness(0.96) contrast(1.07);
+}
+
+.island-root[data-state="stretch"] .bunny-sprite {
+  filter: sepia(0.62) saturate(1.48) hue-rotate(-30deg) brightness(0.96) contrast(1.04);
+}
+
+.island-root[data-state="stretch"] .bunny-sprite[data-row="3"] {
+  filter: sepia(0.42) saturate(1.38) hue-rotate(-18deg) brightness(0.92) contrast(1.10);
 }
 
 .island-root[data-state="overtime"] .bunny-sprite {
-  filter: sepia(0.22) saturate(1.15) hue-rotate(-14deg) brightness(1.01);
+  filter: sepia(0.26) saturate(1.18) hue-rotate(-16deg) brightness(0.97) contrast(1.05);
+}
+
+.island-root[data-state="overtime"] .bunny-sprite[data-row="7"],
+.island-root[data-state="overtime"] .bunny-sprite[data-row="9"],
+.island-root[data-state="overtime"] .bunny-sprite[data-row="2"] {
+  filter: sepia(0.42) saturate(1.22) hue-rotate(-20deg) brightness(0.98) contrast(1.04);
 }
 
 .bunny-sprite[data-mood="sleep"],
@@ -1119,8 +1137,8 @@ body.browser-preview {
 }
 
 @keyframes bunnyStartle {
-  0% { transform: translateY(2px) scaleY(0.94); }
-  35% { transform: translateY(-4px) scaleY(1.05); }
+  0% { transform: translateY(1px) scaleY(0.97); }
+  40% { transform: translateY(-2px) scaleY(1.02); }
   100% { transform: translateY(0px) scaleY(1); }
 }
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.6.8 — 2026-12-23
+
+### Improved & Fixed
+- **Clean `@2x` pastel bunny sprite sheet (`1152×3840`):** Replaced the dark-haloed sprite sheet with freshly composited transparent `@2x` artwork (soft pastel contours, zero dark fringe on light surfaces) and normalized scale/body-axis alignment across `focus`, `stretch`, `tired`, `overtime`, and `overtime_tired` frames to remove head-size and frame-to-frame position jumps.
+- **Per-row & per-state CSS tint calibration:** Added row-aware filters across both the notch island (`ui/styles.css`) and floating companion (`ui/companion.css`) so `stretch` stays warm peach without blowing out on light backgrounds, `focus` (`row 2`/`9`) and `tired` (`row 2`/`7`) share seamless mint shading, `overtime_tired` (`row 8`/`7`/`9`/`2`) stays consistently warm cream, and `@keyframes bunnyStartle` animates smoothly without jarring vertical pops.
+
 ## v2.6.7 — 2026-12-23
 
 ### Fixed & Improved
