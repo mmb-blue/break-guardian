@@ -13,6 +13,51 @@
     return steps;
   }
 
+  function buildFocusNormalSteps() {
+    const roll = Math.random();
+    if (roll < 0.45) {
+      return [
+        { row: 9, col: 0, ms: 460 },
+        { row: 9, col: 1, ms: 340 },
+        { row: 9, col: 0, ms: 250 },
+        { row: 9, col: 1, ms: 360 },
+        { row: 9, col: 2, ms: 620 }
+      ];
+    }
+    if (roll < 0.75) {
+      return [
+        { row: 2, col: 1, ms: 420 },
+        { row: 2, col: 2, ms: 480 }
+      ];
+    }
+    return [{ row: 2, col: 2, ms: 520 }];
+  }
+
+  function buildTiredSteps() {
+    const nods = randInt(2, 3);
+    const steps = [{ row: 7, col: 0, ms: randInt(950, 1400) }];
+    for (let i = 0; i < nods; i++) {
+      steps.push({ row: 7, col: 1, ms: randInt(1000, 1450) });
+      steps.push({ row: 7, col: 2, ms: randInt(480, 650), cls: "is-startle" });
+      if (i < nods - 1) {
+        steps.push({ row: 7, col: 0, ms: randInt(1100, 1900) });
+      }
+    }
+    steps.push({ row: 2, col: 2, ms: 550 });
+    return steps;
+  }
+
+  function buildOvertimeSteps() {
+    const taps = randInt(3, 5);
+    const steps = [{ row: 8, col: 0, ms: 720 }];
+    for (let i = 0; i < taps; i++) {
+      steps.push({ row: 8, col: 1, ms: 210 });
+      steps.push({ row: 8, col: 0, ms: 230 });
+    }
+    steps.push({ row: 8, col: 2, ms: 900 });
+    return steps;
+  }
+
   const MOOD_PROGRAMS = {
     sleep: {
       base: { row: 0, col: 0 },
@@ -37,25 +82,7 @@
     focus: {
       base: { row: 2, col: 0 },
       restMs: [10000, 56000],
-      pickSteps: () => {
-        const roll = Math.random();
-        if (roll < 0.45) {
-          return [
-            { row: 9, col: 0, ms: 460 },
-            { row: 9, col: 1, ms: 340 },
-            { row: 9, col: 0, ms: 250 },
-            { row: 9, col: 1, ms: 360 },
-            { row: 9, col: 2, ms: 620 }
-          ];
-        }
-        if (roll < 0.75) {
-          return [
-            { row: 2, col: 1, ms: 420 },
-            { row: 2, col: 2, ms: 480 }
-          ];
-        }
-        return [{ row: 2, col: 2, ms: 520 }];
-      }
+      pickSteps: buildFocusNormalSteps
     },
     meeting: {
       base: { row: 2, col: 0 },
@@ -65,19 +92,7 @@
     tired: {
       base: { row: 2, col: 0 },
       restMs: [15000, 44000],
-      pickSteps: () => {
-        const nods = randInt(2, 3);
-        const steps = [{ row: 7, col: 0, ms: randInt(950, 1400) }];
-        for (let i = 0; i < nods; i++) {
-          steps.push({ row: 7, col: 1, ms: randInt(1000, 1450) });
-          steps.push({ row: 7, col: 2, ms: randInt(480, 650), cls: "is-startle" });
-          if (i < nods - 1) {
-            steps.push({ row: 7, col: 0, ms: randInt(1100, 1900) });
-          }
-        }
-        steps.push({ row: 2, col: 2, ms: 550 });
-        return steps;
-      }
+      pickSteps: buildTiredSteps
     },
     stretch: {
       base: { row: 2, col: 0 },
@@ -92,18 +107,16 @@
     overtime: {
       base: { row: 8, col: 2 },
       restMs: [10000, 42000],
+      pickSteps: () => (Math.random() < 0.68 ? buildOvertimeSteps() : [{ row: 2, col: 2, ms: 620 }])
+    },
+    overtime_tired: {
+      base: { row: 8, col: 2 },
+      restMs: [10000, 26000],
       pickSteps: () => {
-        if (Math.random() < 0.68) {
-          const taps = randInt(3, 5);
-          const steps = [{ row: 8, col: 0, ms: 720 }];
-          for (let i = 0; i < taps; i++) {
-            steps.push({ row: 8, col: 1, ms: 210 });
-            steps.push({ row: 8, col: 0, ms: 230 });
-          }
-          steps.push({ row: 8, col: 2, ms: 900 });
-          return steps;
-        }
-        return [{ row: 2, col: 2, ms: 620 }];
+        const roll = Math.random();
+        if (roll < 0.42) return buildTiredSteps();
+        if (roll < 0.80) return buildOvertimeSteps();
+        return buildFocusNormalSteps();
       }
     },
     lunch: {

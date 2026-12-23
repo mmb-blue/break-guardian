@@ -332,12 +332,12 @@
     if (state.phase === "pause") {
       return state.pauseElapsedSeconds >= 180 ? "pause_ready" : "pause";
     }
-    if (state.phase === "focus") {
-      return (state.focusSecondsSinceBreak + state.elapsedSeconds) >= TIRED_THRESHOLD_SECONDS
-        ? "tired"
-        : "focus";
+    if (state.phase === "focus" || state.phase === "overtime") {
+      const isTired = (state.focusSecondsSinceBreak + state.elapsedSeconds) >= TIRED_THRESHOLD_SECONDS;
+      if (!isTired) return state.phase;
+      return state.phase === "overtime" ? "overtime_tired" : "tired";
     }
-    return state.phase; // stretch | overtime | away | lunch
+    return state.phase; // stretch | away | lunch
   }
 
   const i18n = window.BreakGuardianI18N;
@@ -515,9 +515,7 @@
     } else if (state.phase === "pause") {
       const suffix = state.pauseElapsedSeconds >= 180 ? " ✓" : "";
       if (state.hasNotch) {
-        pillText.textContent = state.pauseElapsedSeconds >= 180
-          ? `${formatMMSS(state.pauseElapsedSeconds)} ✓`
-          : `P ${formatMMSS(state.pauseElapsedSeconds)}`;
+        pillText.textContent = `${formatMMSS(state.pauseElapsedSeconds)}${suffix}`;
       } else {
         pillText.textContent = tr("pillPause", { mmss: formatMMSS(state.pauseElapsedSeconds), suffix });
       }

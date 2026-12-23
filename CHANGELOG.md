@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.6.7 — 2026-12-23
+
+### Fixed & Improved
+- **90-minute tired bunny during overtime (`overtime_tired`):** Extended the 90-minute cumulative break threshold (`TIRED_THRESHOLD_SECONDS`) into `overtime`, introducing `overtime_tired` which stays in `overtime` and randomly alternates across sleepy (`row 7`), impatient foot-tapping (`row 8`), and normal (`row 9` / `row 2`) animations.
+- **Cleaner notched pause timer:** Removed the `"P "` prefix on notched displays during break (`00:50` / `03:00 ✓`).
+- **Updated README showcase & stage visuals:** Regenerated `docs/assets/stages/*`, `docs/assets/stages-showcase.png`, and `docs/assets/social-preview.png` from fresh `WKWebView` QA renders.
+
 ## v2.6.6 — 2026-12-23
 
 ### Improved & Fixed

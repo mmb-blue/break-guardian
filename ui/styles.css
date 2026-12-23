@@ -1087,7 +1087,8 @@ body.browser-preview {
   animation: bunnyDeepBreathe 3.8s ease-in-out infinite;
 }
 
-.bunny-sprite[data-mood="tired"] {
+.bunny-sprite[data-mood="tired"],
+.bunny-sprite[data-mood="overtime_tired"] {
   animation: bunnyTiredBreathe 3.2s ease-in-out infinite;
 }
 

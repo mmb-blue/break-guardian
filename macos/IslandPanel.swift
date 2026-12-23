@@ -5,7 +5,7 @@ import WebKit
 
 enum LocalWebViewGuard {
     static let allowedMoods: Set<String> = [
-        "sleep", "listening", "focus", "tired", "meeting", "stretch", "overtime",
+        "sleep", "listening", "focus", "tired", "meeting", "stretch", "overtime", "overtime_tired",
         "away", "pause", "pause_ready", "happy", "drink", "lunch"
     ]
     static let allowedFocusPhases: Set<String> = ["focus", "stretch", "overtime"]

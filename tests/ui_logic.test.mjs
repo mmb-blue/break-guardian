@@ -1216,3 +1216,97 @@ test("bunny.js exposes data-row for stretch frames and companion preserves phase
   ctx.CompanionHost.sync({ mood: "pause", phase: "pause", timer: "00:12" });
   assert.equal(stage.getAttribute("data-state"), "pause");
 });
+
+test("Single 50m block entering overtime switches bunny to tired once 90m without break elapses", () => {
+  const intervals = [];
+  let fakeNow = 1_700_000_000_000;
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, createFakeElement(id));
+    return elements.get(id);
+  };
+  const preset50 = createFakeElement("preset-50");
+  preset50.setAttribute("data-mode", "focus");
+  preset50.setAttribute("data-minutes", "50");
+  const pillSprite = createFakeElement("pill-bunny-sprite");
+  let createdCount = 0;
+
+  const DateShim = class extends Date {
+    constructor(...args) { super(args.length ? args[0] : fakeNow); }
+    static now() { return fakeNow; }
+  };
+  const ctx = vm.createContext({
+    window: { webkit: { messageHandlers: { guardian: { postMessage() {} } } } },
+    document: {
+      activeElement: null,
+      documentElement: { lang: "en" },
+      body: createFakeElement("body"),
+      createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
+      getElementById: getEl,
+      querySelectorAll(sel) { return sel === ".preset-btn" ? [preset50] : []; }
+    },
+    Date: DateShim,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    Math, parseInt, Number, Boolean, String, Array, Object
+  });
+  ctx.window = ctx;
+  ctx.window.webkit = { messageHandlers: { guardian: { postMessage() {} } } };
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx);
+
+  const tick1s = intervals.find((i) => i.ms === 1000).fn;
+  preset50.click();
+  getEl("btn-start").click();
+
+  // At 55m (overtime, under 90m): mood stays overtime
+  fakeNow += 55 * 60 * 1000;
+  tick1s();
+  assert.equal(pillSprite.getAttribute("data-mood"), "overtime");
+
+  // At 90m (overtime, >= 90m without break): mood switches to overtime_tired (mixes normal + impatient + sleepy)
+  fakeNow += 35 * 60 * 1000;
+  tick1s();
+  assert.equal(pillSprite.getAttribute("data-mood"), "overtime_tired");
+
+  // Notched pause pill shows pure timer without "P " prefix
+  ctx.BreakGuardianHost.applyHostState({ hasNotch: true, notchWidth: 179, notchHeight: 32 });
+  getEl("btn-finish").click();
+  getEl("btn-launch-pause").click();
+  fakeNow += 50 * 1000;
+  tick1s();
+  assert.equal(getEl("pill-text").textContent, "00:50");
+  fakeNow += 130 * 1000;
+  tick1s();
+  assert.equal(getEl("pill-text").textContent, "03:00 ✓");
+
+  // Verify overtime_tired triggers all 3 animation families (tired row 7, impatient row 8, normal row 2/9)
+  const seenRows = new Set();
+  for (const r of [0.1, 0.5, 0.9]) {
+    let t = null;
+    const sp = createFakeElement("ot-sprite");
+    const bunnyCtx = vm.createContext({
+      window: {},
+      document: { createElement: () => sp },
+      setTimeout: (fn) => { t = fn; return 1; },
+      clearTimeout() {},
+      setInterval() { return 1; },
+      clearInterval() {},
+      Math: { ...Math, random: () => r, floor: Math.floor }
+    });
+    bunnyCtx.window = bunnyCtx;
+    vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), bunnyCtx);
+    const el = bunnyCtx.BreakGuardianBunny.mount(createFakeElement("slot"));
+    bunnyCtx.BreakGuardianBunny.setMood(el, "overtime_tired");
+    t();
+    seenRows.add(el.getAttribute("data-row"));
+  }
+  assert.equal(seenRows.has("7"), true);
+  assert.equal(seenRows.has("8"), true);
+  assert.equal(seenRows.has("2") || seenRows.has("9"), true);
+});
