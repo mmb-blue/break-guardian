@@ -700,7 +700,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                     source: .user,
                     event: "CONFIG_SAVED",
                     mode: self.activePhase,
-                    details: "lang=\(nextConfig.language) | music=\(musicDesc) | daily_log=\(nextConfig.dailyLogFormat)"
+                    details: "music=\(musicDesc) | daily_log=\(nextConfig.dailyLogFormat)"
                 )
                 self.bridge.updateLiveStatus(
                     phase: self.activePhase,
@@ -728,7 +728,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             self.config = initialCfg
             self.bridge.updateConfig(initialCfg)
             self.setupPending = false
-            self.logger.log(source: .user, event: "SETUP_SKIPPED", mode: self.activePhase, details: "lang=\(initialCfg.language)")
+            self.logger.log(source: .user, event: "SETUP_SKIPPED", mode: self.activePhase, details: "wizard_skipped")
             self.pushHostState(triggerLunch: false)
 
         case "pickMusicApp":
@@ -818,6 +818,29 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 bridge.isMusicPrefEnabled = enabled
             }
 
+        case "copyAiSetupPrompt":
+            let eventPath = GuardianConfig.expand(config.eventLogFile).path
+            let waterPath = config.waterFileURL.path
+            let cfgPath = GuardianConfig.configSaveURL().path
+            let isFr = config.language == "fr"
+            let promptText = isFr ? """
+            Connecte Break Guardian à mon outil de notes / workflow :
+            - Journal d'événements : \(eventPath)
+            - Compteur d'eau : \(waterPath)
+            - Config active : \(cfgPath)
+            Vérifie mon dossier Obsidian ou Markdown et configure `daily_log_format` + `obsidian_daily_dir` (et `obsidian_live_file` si besoin) dans config.json.
+            """ : """
+            Connect Break Guardian to my notes / workflow:
+            - Event timeline log: \(eventPath)
+            - Water state JSON: \(waterPath)
+            - Active config JSON: \(cfgPath)
+            Inspect my Obsidian or Markdown folder and configure `daily_log_format` + `obsidian_daily_dir` (and optional `obsidian_live_file`) in config.json.
+            """
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString(promptText, forType: .string)
+            logger.log(source: .user, event: "COPY_AI_PROMPT", mode: activePhase, details: "copied_to_clipboard")
+
         case "openMusicApp":
             bridge.openMusicApp(activate: true)
 
@@ -839,7 +862,17 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 mode: "focus",
                 details: "target=\(mins)m | music=\(music ? "on" : "off") | craft=\(craftMode ? "on" : "off")" + (intentDesc.isEmpty ? "" : " | intent=\"\(intentDesc)\"")
             )
-            bridge.startMusicIfEnabled(music)
+            bridge.startMusicIfEnabled(music) { [weak self] appName in
+                DispatchQueue.main.async {
+                    self?.webView.callAsyncJavaScript(
+                        "window.BreakGuardianHost && window.BreakGuardianHost.showMusicWarmupHint(appName);",
+                        arguments: ["appName": appName],
+                        in: nil,
+                        in: .page,
+                        completionHandler: nil
+                    )
+                }
+            }
             bridge.updateLiveStatus(
                 phase: "focus",
                 intent: intent,
@@ -868,12 +901,22 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         case "toggleMusic":
             let playing = body["playing"] as? Bool ?? false
             logger.log(source: .user, event: "MUSIC_TOGGLE", mode: activePhase, details: "playing=\(playing)")
-            bridge.toggleMusicPlayPause(wantPlaying: playing)
+            bridge.toggleMusicPlayPause(wantPlaying: playing) { [weak self] appName in
+                DispatchQueue.main.async {
+                    self?.webView.callAsyncJavaScript(
+                        "window.BreakGuardianHost && window.BreakGuardianHost.showMusicWarmupHint(appName);",
+                        arguments: ["appName": appName],
+                        in: nil,
+                        in: .page,
+                        completionHandler: nil
+                    )
+                }
+            }
 
         case "enterStretch":
             activePhase = "stretch"
-            logger.log(source: .auto, event: "STRETCH_SIGNAL", mode: "stretch", details: "remaining<=\(config.preSignalMinutes)m | duck_ratio=\(config.landingVolumeRatio)")
-            bridge.duckVolumeForLanding()
+            logger.log(source: .auto, event: "STRETCH_SIGNAL", mode: "stretch", details: "remaining<=\(config.preSignalMinutes)m | fade_to=0")
+            bridge.startStretchFadeOut(remainingSeconds: config.preSignalMinutes * 60)
             bridge.updateLiveStatus(
                 phase: "stretch",
                 intent: activeIntent,
@@ -884,7 +927,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         case "enterLanding":
             activePhase = "overtime"
             logger.log(source: .auto, event: "LANDING_REACHED", mode: "overtime", details: "target_elapsed=\(activeTargetMinutes)m")
-            bridge.duckVolumeForLanding()
+            bridge.completeLandingFadeOut()
             bridge.updateLiveStatus(
                 phase: "overtime",
                 intent: activeIntent,
@@ -977,6 +1020,20 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         case "pauseMilestone3m":
             logger.log(source: .auto, event: "PAUSE_3M_CHIME", mode: "pause", details: "mic_in_use=\(bridge.isMicrophoneInUse())")
             bridge.playGentlePauseChime()
+
+        case "prepareNextBlock":
+            awayTriggeredForBlock = false
+            resetIdleTracking(clearCraftMode: true)
+            activePhase = "sleep"
+            activeIntent = ""
+            bridge.restoreVolumeOnly()
+            logger.log(source: .user, event: "CHAIN_NEXT_BLOCK", mode: "sleep", details: "ready_without_break")
+            bridge.updateLiveStatus(
+                phase: "sleep",
+                intent: "",
+                targetMinutes: 0,
+                drinksCount: bridge.currentWaterCount()
+            )
 
         case "goToSleep":
             awayTriggeredForBlock = false

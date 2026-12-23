@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 struct GuardianConfig: Codable {
-    static let appVersion = "2.5.4"
+    static let appVersion = "2.6.0"
 
     var language: String
     var obsidianDailyDir: String
@@ -17,6 +17,7 @@ struct GuardianConfig: Codable {
     var idlePauseSeconds: Int
     var stillThereCountdownSeconds: Int
     var landingVolumeRatio: Double
+    var alarmVolume: Int
     var lunchPromptHour: Int
     var lunchPromptMinute: Int
 
@@ -34,6 +35,7 @@ struct GuardianConfig: Codable {
         case idlePauseSeconds = "idle_pause_seconds"
         case stillThereCountdownSeconds = "still_there_countdown_seconds"
         case landingVolumeRatio = "landing_volume_ratio"
+        case alarmVolume = "alarm_volume"
         case lunchPromptHour = "lunch_prompt_hour"
         case lunchPromptMinute = "lunch_prompt_minute"
     }
@@ -52,6 +54,7 @@ struct GuardianConfig: Codable {
         idlePauseSeconds: 300,
         stillThereCountdownSeconds: 60,
         landingVolumeRatio: 0.55,
+        alarmVolume: 55,
         lunchPromptHour: 13,
         lunchPromptMinute: 0
     )
@@ -70,6 +73,7 @@ struct GuardianConfig: Codable {
         idlePauseSeconds: Int,
         stillThereCountdownSeconds: Int = 60,
         landingVolumeRatio: Double,
+        alarmVolume: Int = 55,
         lunchPromptHour: Int,
         lunchPromptMinute: Int
     ) {
@@ -86,6 +90,7 @@ struct GuardianConfig: Codable {
         self.idlePauseSeconds = idlePauseSeconds
         self.stillThereCountdownSeconds = stillThereCountdownSeconds
         self.landingVolumeRatio = landingVolumeRatio
+        self.alarmVolume = max(15, min(100, alarmVolume))
         self.lunchPromptHour = lunchPromptHour
         self.lunchPromptMinute = lunchPromptMinute
     }
@@ -109,6 +114,8 @@ struct GuardianConfig: Codable {
         self.stillThereCountdownSeconds = max(15, min(300, try c.decodeIfPresent(Int.self, forKey: .stillThereCountdownSeconds) ?? d.stillThereCountdownSeconds))
         let rawRatio = try c.decodeIfPresent(Double.self, forKey: .landingVolumeRatio) ?? d.landingVolumeRatio
         self.landingVolumeRatio = max(0.1, min(1.0, rawRatio))
+        let rawAlarm = try c.decodeIfPresent(Int.self, forKey: .alarmVolume) ?? d.alarmVolume
+        self.alarmVolume = max(15, min(100, rawAlarm))
         self.lunchPromptHour = max(0, min(23, try c.decodeIfPresent(Int.self, forKey: .lunchPromptHour) ?? d.lunchPromptHour))
         self.lunchPromptMinute = max(0, min(59, try c.decodeIfPresent(Int.self, forKey: .lunchPromptMinute) ?? d.lunchPromptMinute))
     }

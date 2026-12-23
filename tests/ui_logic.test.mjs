@@ -819,4 +819,65 @@ test("First-launch setup wizard, bottom-right gear settings, single-screen hidin
   assert.equal(getEl("btn-update-action").textContent, "Installer v2.5.1");
   getEl("btn-update-action").click();
   assert.equal(posted.some((m) => m.type === "installUpdate"), true);
+
+  // Copy AI agent setup prompt emits copyAiSetupPrompt
+  posted.length = 0;
+  getEl("btn-copy-ai-prompt").click();
+  assert.equal(posted.some((m) => m.type === "copyAiSetupPrompt"), true);
+});
+
+test("Chain next block without break from interstitial and show music warmup hint safely", () => {
+  const posted = [];
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, createFakeElement(id));
+    return elements.get(id);
+  };
+  const pillSprite = createFakeElement("pill-bunny-sprite");
+  let createdCount = 0;
+
+  const ctx = vm.createContext({
+    window: { webkit: { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } } },
+    document: {
+      activeElement: null,
+      documentElement: { lang: "en" },
+      body: createFakeElement("body"),
+      createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
+      getElementById: getEl,
+      querySelectorAll() { return []; }
+    },
+    Date,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    Math, parseInt, Number, Boolean, String, Array, Object
+  });
+  ctx.window = ctx;
+  ctx.window.webkit = { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } };
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx);
+
+  ctx.BreakGuardianHost.applyHostState({ language: "fr", hasMusicApp: true, musicAppBundleId: "io.github.grapedjuice.ytm-rs", musicAppName: "ytm-rs" });
+  getEl("intent-input").value = "Task 1";
+  getEl("btn-start").click();
+  getEl("btn-finish").click();
+  assert.equal(getEl("panel-interstitial").classList.contains("is-hidden"), false);
+
+  posted.length = 0;
+  getEl("btn-next-block").click();
+  const logged = posted.find((m) => m.type === "completeInterstitial");
+  const nextReady = posted.find((m) => m.type === "prepareNextBlock");
+  assert.ok(logged && logged.save === true && logged.note === "Task 1");
+  assert.ok(nextReady);
+  assert.equal(posted.some((m) => m.type === "startPause"), false);
+  assert.equal(getEl("panel-idle").classList.contains("is-hidden"), false);
+  assert.equal(getEl("island-root").classList.contains("is-expanded"), true);
+
+  ctx.BreakGuardianHost.showMusicWarmupHint("ytm-rs");
+  assert.equal(getEl("music-warmup-hint").classList.contains("is-hidden"), false);
+  assert.match(getEl("music-warmup-hint").textContent, /ytm-rs/);
 });

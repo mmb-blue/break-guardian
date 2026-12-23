@@ -372,7 +372,7 @@ final class QARunner: NSObject, WKNavigationDelegate {
         assert(compApproachLeaveMood == "focus", "Companion must return to focus after leaving approach box, got \(compApproachLeaveMood ?? "nil")")
         snapshot("qa_5_companion.png")
 
-        // Verify draggable desktop bunny: drag > 4px emits dragBy (no dockBack), normal click emits dockBack
+        // Verify draggable desktop bunny: drag > 4px emits dragStart + dragMove + dragEnd (no dockBack), normal click emits dockBack
         recorder.clear()
         _ = eval("""
             const dockEl = document.getElementById('dock-btn');
@@ -381,7 +381,11 @@ final class QARunner: NSObject, WKNavigationDelegate {
             dockEl.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, button: 0, screenX: 122, screenY: 114, bubbles: true }));
             dockEl.click();
         """)
-        assert(waitUntil(0.5) { self.recorder.count(of: "dragBy") >= 1 }, "Dragging companion bunny must post dragBy")
+        assert(waitUntil(0.5) {
+            self.recorder.count(of: "dragStart") == 1 &&
+            self.recorder.count(of: "dragMove") >= 1 &&
+            self.recorder.count(of: "dragEnd") == 1
+        }, "Dragging companion bunny must post dragStart, dragMove, and dragEnd")
         assert(recorder.count(of: "dockBack") == 0, "Dragging companion bunny must NOT trigger dockBack on mouseup click")
         recorder.clear()
         _ = eval("setTimeout(() => { document.getElementById('dock-btn').click(); }, 150);")
@@ -473,6 +477,9 @@ final class QARunner: NSObject, WKNavigationDelegate {
         let settingsOverflow = eval("document.getElementById('card-view').scrollWidth > document.getElementById('card-view').clientWidth") as? Bool ?? true
         assert(!settingsOverflow, "Settings card with Quit + Update buttons must NOT horizontally overflow 360px")
         snapshot("qa_14_settings.png")
+        recorder.clear()
+        _ = eval("document.getElementById('btn-copy-ai-prompt').click();")
+        assert(waitUntil(0.5) { self.recorder.count(of: "copyAiSetupPrompt") == 1 }, "Clicking Connect AI Agent button must emit copyAiSetupPrompt")
         recorder.clear()
         _ = eval("document.getElementById('btn-quit-app').click();")
         assert(waitUntil(0.5) { self.recorder.count(of: "quitApp") == 1 }, "Clicking Quit button in Settings must emit quitApp")

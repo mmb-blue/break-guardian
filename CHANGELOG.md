@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.6.0 — 2026-12-23
+
+### Added
+- **Chain next focus block without a break:** Added **Next block (`Enchaîner un bloc`)** in the wrap-up view so you can save the finished session and jump straight into setting up the next focus block without forcing a pause or closing the notch.
+- **Cross-screen detached bunny & pointer-accurate Swift drag:** Reworked detached companion dragging (`dragStart` / `dragMove` / `dragEnd` anchored via `NSEvent.mouseLocation` with `isMovableByWindowBackground = false`) so the bunny stays locked under your cursor and crosses freely onto a secondary monitor while keeping the notch island & burrow on the primary display.
+- **1-click AI Agent connection & automatic Obsidian detection:** Simplified daily log settings (internal logs by default, automatic Obsidian handling for both `YYYY-MM-DD-Daily.md` and standard `YYYY-MM-DD.md` with auto-creation when missing, removed misleading Notion label) plus a **Connect AI Agent** button copying local config/log paths into the clipboard.
+
+### Improved
+- **Cold-start & pause music guard (no accidental Apple Music launch):** Both block start and pause Play/Pause now verify via `MediaRemote` / `CoreAudio` that the configured player owns `NowPlaying` before sending `kMRPlay`; third-party players like `ytm-rs` open smoothly with a gentle hint instead of triggering Apple Music.
+- **Progressive fade to silence + decoupled alarm track (`Purr → Submarine`):** Stretch/landing now fades music progressively down to `0`, pauses playback cleanly, and restores system volume; alarms (`3 min` break chime & `"Still there?"`) ring at an independent audible level (`alarm_volume`) with **`Purr → Submarine`** (louder `Submarine`) and automatically resume pause music afterward if it was playing.
+- **Cleaner event logs:** Kept `lang` and `tz` in `APP_START` and removed routine `lang=` noise from `CONFIG_SAVED` / `SETUP_SKIPPED`.
+
 ## v2.5.4 — 2026-12-22
 
 ### Improved

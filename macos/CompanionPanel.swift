@@ -23,6 +23,8 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
     private var lastHoverState: Bool = false
     private var isLoaded: Bool = false
     private var pendingSync: (mood: String, timerText: String, language: String)?
+    private var dragOffset: NSPoint?
+    private(set) var hasCustomPosition: Bool = false
     var onDockRequested: (() -> Void)?
 
     private(set) var isVisible: Bool = false
@@ -56,7 +58,7 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.acceptsMouseMovedEvents = true
-        panel.isMovableByWindowBackground = true
+        panel.isMovableByWindowBackground = false
         panel.contentView = webView
 
         loadUI()
@@ -80,6 +82,9 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
     func show(onScreenIndex index: Int, mood: String, timerText: String, language: String = "en") {
         currentScreenIndex = index
         let frameOffScreen = !NSScreen.screens.contains { $0.visibleFrame.intersects(panel.frame) }
+        if !isVisible || frameOffScreen {
+            hasCustomPosition = false
+        }
         positionAtCornerIfNeeded(force: !isVisible || frameOffScreen)
         isVisible = true
         panel.orderFrontRegardless()
@@ -89,6 +94,8 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
 
     func hide() {
         isVisible = false
+        dragOffset = nil
+        hasCustomPosition = false
         stopProximityWatch()
         DispatchQueue.main.async { [weak self] in
             self?.webView.evaluateJavaScript("window.CompanionHost && window.CompanionHost.setProximity(false, false);", completionHandler: nil)
@@ -157,10 +164,28 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
     }
 
     func moveToScreen(index: Int) {
+        if hasCustomPosition { return }
         currentScreenIndex = index
         if isVisible {
             positionAtCornerIfNeeded(force: true)
         }
+    }
+
+    private func clampOrigin(_ candidate: NSPoint, aroundCursor cursor: NSPoint) -> NSPoint {
+        let screens = NSScreen.screens
+        let size = panel.frame.size
+        var next = candidate
+        if let idx = screens.firstIndex(where: { $0.frame.contains(cursor) }) {
+            currentScreenIndex = idx
+            let vf = screens[idx].visibleFrame
+            next.x = min(max(next.x, vf.minX), max(vf.minX, vf.maxX - size.width))
+            next.y = min(max(next.y, vf.minY), max(vf.minY, vf.maxY - size.height))
+        } else if let fallback = screens.first(where: { $0.visibleFrame.intersects(panel.frame) }) ?? NSScreen.main {
+            let vf = fallback.visibleFrame
+            next.x = min(max(next.x, vf.minX), max(vf.minX, vf.maxX - size.width))
+            next.y = min(max(next.y, vf.minY), max(vf.minY, vf.maxY - size.height))
+        }
+        return next
     }
 
     func sync(mood: String, timerText: String, language: String = "en") {
@@ -216,27 +241,45 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
             DispatchQueue.main.async { [weak self] in
                 self?.onDockRequested?()
             }
+        case "dragStart":
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                let mouse = NSEvent.mouseLocation
+                let origin = self.panel.frame.origin
+                self.dragOffset = NSPoint(x: mouse.x - origin.x, y: mouse.y - origin.y)
+            }
+        case "dragMove":
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                let mouse = NSEvent.mouseLocation
+                let size = self.panel.frame.size
+                let offset = self.dragOffset ?? NSPoint(x: size.width * 0.5, y: size.height * 0.5)
+                let candidate = NSPoint(x: mouse.x - offset.x, y: mouse.y - offset.y)
+                self.hasCustomPosition = true
+                self.panel.setFrameOrigin(self.clampOrigin(candidate, aroundCursor: mouse))
+            }
+        case "dragEnd":
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self else { return }
+                self.dragOffset = nil
+                self.pushProximity(force: true)
+            }
         case "dragBy":
             guard let dx = (body["dx"] as? NSNumber)?.doubleValue,
                   let dy = (body["dy"] as? NSNumber)?.doubleValue,
                   dx.isFinite, dy.isFinite else { return }
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
-                let size = self.panel.frame.size
-                var next = NSPoint(x: self.panel.frame.origin.x + dx, y: self.panel.frame.origin.y - dy)
-                let center = NSPoint(x: next.x + size.width * 0.5, y: next.y + size.height * 0.5)
-                if let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(center) })
-                    ?? NSScreen.screens.first(where: { $0.visibleFrame.intersects(self.panel.frame) })
-                    ?? NSScreen.main {
-                    let vf = targetScreen.visibleFrame
-                    next.x = min(max(next.x, vf.minX), max(vf.minX, vf.maxX - size.width))
-                    next.y = min(max(next.y, vf.minY), max(vf.minY, vf.maxY - size.height))
-                }
-                self.panel.setFrameOrigin(next)
+                let mouse = NSEvent.mouseLocation
+                let candidate = NSPoint(x: self.panel.frame.origin.x + dx, y: self.panel.frame.origin.y - dy)
+                self.hasCustomPosition = true
+                self.panel.setFrameOrigin(self.clampOrigin(candidate, aroundCursor: mouse))
             }
         case "resetCorner":
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
+                self.dragOffset = nil
+                self.hasCustomPosition = false
                 self.positionAtCornerIfNeeded(force: true)
                 self.pushProximity(force: true)
             }

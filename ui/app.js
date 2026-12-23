@@ -37,6 +37,7 @@
   const btnPickLogDir = document.getElementById("btn-pick-log-dir");
   const setLogError = document.getElementById("set-log-error");
   const setEventLogHint = document.getElementById("set-event-log-hint");
+  const btnCopyAiPrompt = document.getElementById("btn-copy-ai-prompt");
   const btnOpenEventLog = document.getElementById("btn-open-event-log");
   const settingsUpdateRow = document.getElementById("settings-update-row");
   const setUpdateStatus = document.getElementById("set-update-status");
@@ -95,12 +96,15 @@
   const cardBurrowSlot = document.getElementById("card-burrow-slot");
   const btnOpenMusic = document.getElementById("btn-open-music");
   const btnOpenMusicInter = document.getElementById("btn-open-music-inter");
+  const musicWarmupHint = document.getElementById("music-warmup-hint");
   const pillBunny = window.BreakGuardianBunny.mount(pillBunnySlot);
   const cardBunny = window.BreakGuardianBunny.mount(cardBunnySlot);
 
   let hoverCloseTimer = null;
   let drinkRenderTimer = null;
   let happyRenderTimer = null;
+  let warmupHintTimer = null;
+  let copyAiTimer = null;
 
   const state = {
     language: "en",
@@ -132,8 +136,8 @@
     screenIndex: 1,
     screenLabel: "Main",
     updateStatus: {
-      currentVersion: "2.5.4",
-      latestVersion: "2.5.4",
+      currentVersion: "2.6.0",
+      latestVersion: "2.6.0",
       updateAvailable: false,
       state: "idle",
       message: ""
@@ -476,7 +480,7 @@
 
       settingsUpdateRow.classList.toggle("is-hidden", state.isSetupMode);
       const upd = state.updateStatus || {};
-      const curVer = upd.currentVersion || "2.5.4";
+      const curVer = upd.currentVersion || "2.6.0";
       const latVer = upd.latestVersion || curVer;
       if (upd.state === "installing") {
         setUpdateStatus.textContent = tr("updateAvailableText", { ver: latVer, cur: curVer });
@@ -823,6 +827,18 @@
   });
 
   btnPickLogDir.addEventListener("click", () => sendToHost({ type: "pickLogsDir" }));
+  if (btnCopyAiPrompt) {
+    btnCopyAiPrompt.addEventListener("click", () => {
+      sendToHost({ type: "copyAiSetupPrompt" });
+      btnCopyAiPrompt.textContent = tr("settingsCopyAiDone");
+      btnCopyAiPrompt.classList.add("is-highlight");
+      clearTimeout(copyAiTimer);
+      copyAiTimer = setTimeout(() => {
+        btnCopyAiPrompt.textContent = tr("settingsCopyAiBtn");
+        btnCopyAiPrompt.classList.remove("is-highlight");
+      }, 1800);
+    });
+  }
   btnOpenEventLog.addEventListener("click", () => sendToHost({ type: "openEventLog" }));
   btnUpdateAction.addEventListener("click", () => {
     const upd = state.updateStatus || {};
@@ -1015,6 +1031,32 @@
     interstitialPauseIntent.value = "";
     startPauseSession({ pauseIntent: pIntent, cutMusic });
   });
+
+  const btnNextBlock = document.getElementById("btn-next-block");
+  if (btnNextBlock) {
+    btnNextBlock.addEventListener("click", () => {
+      if (state.phase !== "interstitial" || state.pendingLunchFromFocus) return;
+      const focusNote = interstitialNote.value.trim();
+      sendToHost({
+        type: "completeInterstitial",
+        save: true,
+        minutes: state.completedMinutes,
+        note: focusNote
+      });
+      intentInput.value = "";
+      interstitialNote.value = "";
+      interstitialPauseIntent.value = "";
+      state.pinnedByRecovery = false;
+      resetIdleToFocusMode();
+      state.phase = "sleep";
+      state.expanded = true;
+      sendToHost({ type: "prepareNextBlock" });
+      render();
+      if (intentInput && typeof intentInput.focus === "function") {
+        intentInput.focus();
+      }
+    });
+  }
 
   document.getElementById("btn-sleep-instead").addEventListener("click", () => {
     if (state.phase !== "interstitial") return;
@@ -1343,6 +1385,19 @@
     },
     setCompanionOut(out) {
       state.companionOut = Boolean(out);
+      render();
+    },
+    showMusicWarmupHint(appName) {
+      state.musicPlaying = false;
+      state.lastLocalMusicAt = Date.now();
+      if (musicWarmupHint) {
+        musicWarmupHint.textContent = tr("musicWarmupHint", { app: appName || state.musicAppName || "Music" });
+        musicWarmupHint.classList.remove("is-hidden");
+        clearTimeout(warmupHintTimer);
+        warmupHintTimer = setTimeout(() => {
+          musicWarmupHint.classList.add("is-hidden");
+        }, 6000);
+      }
       render();
     }
   };

@@ -9,6 +9,8 @@ final class SystemBridge {
     private let volumeLock = NSLock()
     private var savedVolumeBeforeDuck: Int?
     private var fadeGeneration: UInt64 = 0
+    private var alarmGeneration: UInt64 = 0
+    private var isAlarmRinging: Bool = false
     private var pendingFadeItems: [DispatchWorkItem] = []
     private let waterQueue = DispatchQueue(label: "breakGuardian.waterState")
     private var musicPrefEnabled: Bool
@@ -16,6 +18,7 @@ final class SystemBridge {
     // MediaRemote dynamic symbols
     private let mediaRemoteHandle: UnsafeMutableRawPointer?
     private typealias MRIsPlayingFn = @convention(c) (DispatchQueue, @escaping (Bool) -> Void) -> Void
+    private typealias MRNowPlayingPIDFn = @convention(c) (DispatchQueue, @escaping (Int32) -> Void) -> Void
     private typealias MRSendCmdFn = @convention(c) (UInt32, CFDictionary?) -> Bool
 
     // Lunch state for the day
@@ -140,7 +143,7 @@ final class SystemBridge {
 
     // MARK: - Music Control (ytm-rs + CoreAudio Output + MediaRemote + Volume Fade/Restore)
     @available(macOS 14.2, *)
-    private func isMusicAppOutputRunningCoreAudio() -> Bool? {
+    private func isMusicAppOutputRunningCoreAudio(configuredOnly: Bool = false) -> Bool? {
         var listAddr = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyProcessObjectList,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -156,14 +159,15 @@ final class SystemBridge {
             return nil
         }
 
-        var musicBundles: Set<String> = [
+        let configuredBundle = config.musicAppBundleId.trimmingCharacters(in: .whitespacesAndNewlines)
+        var musicBundles: Set<String> = configuredOnly ? [] : [
             "com.spotify.client",
             "com.apple.Music"
         ]
-        let configuredBundle = config.musicAppBundleId.trimmingCharacters(in: .whitespacesAndNewlines)
         if !configuredBundle.isEmpty {
             musicBundles.insert(configuredBundle)
         }
+        guard !musicBundles.isEmpty else { return false }
 
         for procID in procs {
             var outAddr = AudioObjectPropertyAddress(
@@ -233,60 +237,99 @@ final class SystemBridge {
 
     private func cancelPendingFadesLocked() -> UInt64 {
         fadeGeneration &+= 1
+        alarmGeneration &+= 1
+        isAlarmRinging = false
         pendingFadeItems.forEach { $0.cancel() }
         pendingFadeItems.removeAll()
         return fadeGeneration
     }
 
-    func startMusicIfEnabled(_ enabled: Bool) {
+    private func isConfiguredMusicAppNowPlaying(completion: @escaping (Bool) -> Void) {
+        let bundleId = config.musicAppBundleId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !bundleId.isEmpty else {
+            DispatchQueue.main.async { completion(false) }
+            return
+        }
+        let runningPIDs = Set(
+            NSWorkspace.shared.runningApplications
+                .filter { $0.bundleIdentifier == bundleId }
+                .map { $0.processIdentifier }
+        )
+        guard !runningPIDs.isEmpty else {
+            DispatchQueue.main.async { completion(false) }
+            return
+        }
+        if #available(macOS 14.2, *), let caPlaying = isMusicAppOutputRunningCoreAudio(configuredOnly: true), caPlaying {
+            DispatchQueue.main.async { completion(true) }
+            return
+        }
+        guard let handle = mediaRemoteHandle,
+              let sym = dlsym(handle, "MRMediaRemoteGetNowPlayingApplicationPID") else {
+            DispatchQueue.main.async { completion(false) }
+            return
+        }
+        let fn = unsafeBitCast(sym, to: MRNowPlayingPIDFn.self)
+        fn(DispatchQueue.global(qos: .userInitiated)) { pid in
+            let matches = pid > 0 && runningPIDs.contains(pid_t(pid))
+            DispatchQueue.main.async {
+                completion(matches)
+            }
+        }
+    }
+
+    private func playConfiguredOrWarmup(onWarmupNeeded: ((String) -> Void)?) {
+        let bundleId = config.musicAppBundleId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard GuardianConfig.isValidBundleId(bundleId) else { return }
+
+        isConfiguredMusicAppNowPlaying { [weak self] isNowPlaying in
+            guard let self = self else { return }
+            if isNowPlaying {
+                self.checkIsMediaPlaying { playing in
+                    if !playing {
+                        self.sendMediaCommand(0) // kMRPlay only when configured player owns NowPlaying
+                    }
+                }
+                return
+            }
+            if bundleId == "com.apple.Music" || bundleId == "com.spotify.client" {
+                self.openMusicApp(activate: false)
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.8) { [weak self] in
+                    _ = self?.runOsascript("tell application id \"\(bundleId)\" to play")
+                }
+                return
+            }
+            // Third-party players (e.g. ytm-rs) cannot receive targeted kMRPlay cold without waking Apple Music.
+            self.openMusicApp(activate: true)
+            let appName = self.config.musicAppName.isEmpty ? bundleId : self.config.musicAppName
+            onWarmupNeeded?(appName)
+        }
+    }
+
+    func startMusicIfEnabled(_ enabled: Bool, onWarmupNeeded: ((String) -> Void)? = nil) {
         volumeLock.lock()
         savedVolumeBeforeDuck = nil
         _ = cancelPendingFadesLocked()
         volumeLock.unlock()
 
         guard enabled else { return }
-        let bundleId = config.musicAppBundleId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !bundleId.isEmpty else { return }
-
-        let isRunning = NSWorkspace.shared.runningApplications.contains {
-            $0.bundleIdentifier == bundleId
-        }
-        if !isRunning {
-            openMusicApp(activate: false)
-            DispatchQueue.global().asyncAfter(deadline: .now() + 1.8) { [weak self] in
-                self?.sendMediaCommand(0) // kMRPlay
-            }
-            return
-        }
-
-        checkIsMediaPlaying { [weak self] playing in
-            if !playing {
-                self?.sendMediaCommand(0) // kMRPlay
-            }
-        }
+        playConfiguredOrWarmup(onWarmupNeeded: onWarmupNeeded)
     }
 
-    func toggleMusicPlayPause(wantPlaying: Bool) {
+    func toggleMusicPlayPause(wantPlaying: Bool, onWarmupNeeded: ((String) -> Void)? = nil) {
         let bundleId = config.musicAppBundleId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !bundleId.isEmpty else { return }
         if wantPlaying {
-            let isRunning = NSWorkspace.shared.runningApplications.contains {
-                $0.bundleIdentifier == bundleId
-            }
-            if !isRunning {
-                openMusicApp(activate: false)
-                DispatchQueue.global().asyncAfter(deadline: .now() + 1.8) { [weak self] in
-                    self?.sendMediaCommand(0)
-                }
-            } else {
-                sendMediaCommand(0) // kMRPlay
-            }
+            playConfiguredOrWarmup(onWarmupNeeded: onWarmupNeeded)
         } else {
-            sendMediaCommand(1) // kMRPause
+            isConfiguredMusicAppNowPlaying { [weak self] isNowPlaying in
+                if isNowPlaying {
+                    self?.sendMediaCommand(1) // kMRPause
+                }
+            }
         }
     }
 
-    func duckVolumeForLanding() {
+    func startStretchFadeOut(remainingSeconds: Int) {
         volumeLock.lock()
         let alreadyDucked = savedVolumeBeforeDuck != nil
         volumeLock.unlock()
@@ -295,7 +338,7 @@ final class SystemBridge {
         checkIsMediaPlaying { [weak self] playing in
             guard let self = self, playing else { return }
             DispatchQueue.global(qos: .utility).async { [weak self] in
-                guard let self = self, let current = self.readOutputVolume(), current > 4 else { return }
+                guard let self = self, let current = self.readOutputVolume(), current > 0 else { return }
 
                 self.volumeLock.lock()
                 if self.savedVolumeBeforeDuck != nil {
@@ -305,33 +348,85 @@ final class SystemBridge {
                 self.savedVolumeBeforeDuck = current
                 let gen = self.cancelPendingFadesLocked()
 
-                let ratio = max(0.1, min(1.0, self.config.landingVolumeRatio))
-                let target = max(4, Int(Double(current) * ratio))
-                let step1 = max(target, Int(Double(current) * (1.0 - (1.0 - ratio) * 0.33)))
-                let step2 = max(target, Int(Double(current) * (1.0 - (1.0 - ratio) * 0.66)))
-                let steps: [(TimeInterval, Int)] = [(0.0, step1), (0.35, step2), (0.70, target)]
-
-                var items: [DispatchWorkItem] = []
-                for (_, vol) in steps {
+                let totalDuration = TimeInterval(max(12, min(remainingSeconds, 300)))
+                let stepCount = min(10, max(4, current))
+                var items: [(TimeInterval, DispatchWorkItem)] = []
+                for idx in 1...stepCount {
+                    let progress = Double(idx) / Double(stepCount)
+                    let targetVol = idx == stepCount ? 0 : max(0, Int(round(Double(current) * (1.0 - progress))))
+                    let delay = totalDuration * progress
                     let item = DispatchWorkItem { [weak self] in
                         guard let self = self else { return }
                         self.volumeLock.lock()
-                        let valid = (self.fadeGeneration == gen && self.savedVolumeBeforeDuck != nil)
+                        let valid = (self.fadeGeneration == gen && self.savedVolumeBeforeDuck != nil && !self.isAlarmRinging)
                         self.volumeLock.unlock()
                         if valid {
-                            self.setOutputVolume(vol)
+                            self.setOutputVolume(targetVol)
                         }
                     }
-                    items.append(item)
+                    items.append((delay, item))
                     self.pendingFadeItems.append(item)
                 }
                 self.volumeLock.unlock()
 
-                for (idx, (delay, _)) in steps.enumerated() {
-                    if delay == 0 {
-                        DispatchQueue.global(qos: .utility).async(execute: items[idx])
-                    } else {
-                        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: items[idx])
+                for (delay, item) in items {
+                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: item)
+                }
+            }
+        }
+    }
+
+    func completeLandingFadeOut() {
+        checkIsMediaPlaying { [weak self] playing in
+            guard let self = self else { return }
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                guard let self = self else { return }
+                self.volumeLock.lock()
+                let saved = self.savedVolumeBeforeDuck ?? self.readOutputVolume()
+                self.savedVolumeBeforeDuck = saved
+                let gen = self.cancelPendingFadesLocked()
+                let current = self.readOutputVolume() ?? 0
+                self.volumeLock.unlock()
+
+                if playing && current > 0 {
+                    // Quick smooth tail down to 0 if block ended before stretch steps finished
+                    let steps = [(0.0, max(0, current / 2)), (0.45, 0)]
+                    var items: [(TimeInterval, DispatchWorkItem)] = []
+                    self.volumeLock.lock()
+                    for (delay, vol) in steps {
+                        let item = DispatchWorkItem { [weak self] in
+                            guard let self = self else { return }
+                            self.volumeLock.lock()
+                            let valid = (self.fadeGeneration == gen)
+                            self.volumeLock.unlock()
+                            if valid { self.setOutputVolume(vol) }
+                        }
+                        items.append((delay, item))
+                        self.pendingFadeItems.append(item)
+                    }
+                    self.volumeLock.unlock()
+                    for (delay, item) in items {
+                        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay, execute: item)
+                    }
+                }
+
+                let finishDelay: TimeInterval = (playing && current > 0) ? 0.95 : 0.05
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + finishDelay) { [weak self] in
+                    guard let self = self else { return }
+                    self.volumeLock.lock()
+                    let stillSameGen = (self.fadeGeneration == gen)
+                    let restoreVol = self.savedVolumeBeforeDuck
+                    self.savedVolumeBeforeDuck = nil
+                    self.volumeLock.unlock()
+                    guard stillSameGen else { return }
+
+                    if playing {
+                        self.sendMediaCommand(1) // kMRPause at 0 volume
+                    }
+                    if let vol = restoreVol {
+                        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                            self?.setOutputVolume(vol)
+                        }
                     }
                 }
             }
@@ -380,21 +475,23 @@ final class SystemBridge {
     }
 
     func playGentlePauseChime() {
-        pauseMusicForChimeAndRing(doubleSalve: true, onPausedResult: nil)
+        pauseMusicForChimeAndRing(doubleSalve: true, resumeIfPaused: true, onPausedResult: nil)
     }
 
     func playStillThereChime(onMusicPaused: ((Bool) -> Void)? = nil) {
-        pauseMusicForChimeAndRing(doubleSalve: true, onPausedResult: onMusicPaused)
+        pauseMusicForChimeAndRing(doubleSalve: true, resumeIfPaused: false, onPausedResult: onMusicPaused)
     }
 
     func resumeMusicAfterChimeIfNeeded(_ shouldResume: Bool) {
         guard shouldResume else { return }
-        DispatchQueue.main.async { [weak self] in
-            self?.sendMediaCommand(0) // kMRPlay
+        isConfiguredMusicAppNowPlaying { [weak self] isNowPlaying in
+            if isNowPlaying {
+                self?.sendMediaCommand(0) // kMRPlay
+            }
         }
     }
 
-    private func pauseMusicForChimeAndRing(doubleSalve: Bool, onPausedResult: ((Bool) -> Void)?) {
+    private func pauseMusicForChimeAndRing(doubleSalve: Bool, resumeIfPaused: Bool, onPausedResult: ((Bool) -> Void)?) {
         guard !isMicrophoneInUse() else {
             DispatchQueue.main.async { onPausedResult?(false) }
             return
@@ -402,14 +499,55 @@ final class SystemBridge {
         checkIsMediaPlaying { [weak self] playing in
             guard let self = self else { return }
             if playing {
-                self.sendMediaCommand(1) // kMRPause so chime rings cleanly in silence
+                self.sendMediaCommand(1) // kMRPause so chime rings cleanly on isolated alert channel
                 onPausedResult?(true)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.30) { [weak self] in
-                    self?.playGentleChime(doubleSalve: doubleSalve)
+                    self?.ringDecoupledAlarm(doubleSalve: doubleSalve, resumeMusicAfter: resumeIfPaused)
                 }
             } else {
                 onPausedResult?(false)
-                self.playGentleChime(doubleSalve: doubleSalve)
+                self.ringDecoupledAlarm(doubleSalve: doubleSalve, resumeMusicAfter: false)
+            }
+        }
+    }
+
+    private func ringDecoupledAlarm(doubleSalve: Bool, resumeMusicAfter: Bool) {
+        guard !isMicrophoneInUse() else { return }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let self = self else { return }
+            let preChimeVol = self.readOutputVolume()
+            let alarmFloor = max(preChimeVol ?? 0, self.config.alarmVolume)
+            let raisedForAlarm = preChimeVol != nil && alarmFloor > (preChimeVol ?? 0)
+
+            self.volumeLock.lock()
+            self.alarmGeneration &+= 1
+            let myAlarmGen = self.alarmGeneration
+            self.isAlarmRinging = true
+            self.volumeLock.unlock()
+
+            if raisedForAlarm {
+                self.setOutputVolume(alarmFloor)
+            }
+
+            DispatchQueue.main.async { [weak self] in
+                self?.playGentleChime(doubleSalve: doubleSalve)
+            }
+
+            let chimeDuration: TimeInterval = doubleSalve ? 3.35 : 1.75
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + chimeDuration) { [weak self] in
+                guard let self = self else { return }
+                self.volumeLock.lock()
+                let stillValid = (self.alarmGeneration == myAlarmGen)
+                self.isAlarmRinging = false
+                self.volumeLock.unlock()
+                if stillValid, raisedForAlarm, let restoreVol = preChimeVol {
+                    self.setOutputVolume(restoreVol)
+                }
+                if resumeMusicAfter {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                        self?.resumeMusicAfterChimeIfNeeded(true)
+                    }
+                }
             }
         }
     }
@@ -423,22 +561,23 @@ final class SystemBridge {
             self.activeChimeSounds.forEach { $0.stop() }
             self.activeChimeSounds.removeAll()
 
-            var schedule: [(TimeInterval, [String])] = [
-                (0.0, ["Glass", "Ping", "Tink"]),
-                (0.38, ["Hero", "Glass", "Ping"])
+            // Purr -> louder Submarine (double salve when doubleSalve is true)
+            var schedule: [(TimeInterval, [String], Float)] = [
+                (0.0, ["Purr", "Tink", "Glass"], 0.72),
+                (0.20, ["Submarine", "Hero", "Ping"], 1.0)
             ]
             if doubleSalve {
-                schedule.append((1.25, ["Glass", "Ping", "Tink"]))
-                schedule.append((1.63, ["Hero", "Glass", "Ping"]))
+                schedule.append((1.65, ["Purr", "Tink", "Glass"], 0.72))
+                schedule.append((1.85, ["Submarine", "Hero", "Ping"], 1.0))
             }
 
-            for (delay, candidates) in schedule {
+            for (delay, candidates, noteVol) in schedule {
                 let playNote = { [weak self] in
                     guard let self = self,
                           self.chimeGeneration == gen,
                           !self.isMicrophoneInUse(),
                           let sound = self.resolveSystemSound(candidates) else { return }
-                    sound.volume = 1.0
+                    sound.volume = noteVol
                     sound.play()
                     self.activeChimeSounds.append(sound)
                 }
@@ -641,14 +780,26 @@ final class SystemBridge {
             return
         }
 
-        // Default "obsidian": append into existing YYYY-MM-DD-Daily.md under ### 🐇 Sessions Focus (Break Guardian)
+        // "obsidian": auto-detect YYYY-MM-DD-Daily.md or standard YYYY-MM-DD.md (create YYYY-MM-DD.md if absent)
         guard GuardianConfig.isSafeDestination(dailyDir),
               !GuardianConfig.isSymlink(at: dailyDir),
               FileManager.default.fileExists(atPath: dailyDir.path) else { return }
-        let fileURL = dailyDir.appendingPathComponent("\(today)-Daily.md")
-        guard GuardianConfig.isSafeDestination(fileURL, allowedExtensions: ["md"]),
-              !GuardianConfig.isSymlink(at: fileURL),
-              var content = try? String(contentsOf: fileURL, encoding: .utf8) else { return }
+        let dailySuffixedURL = dailyDir.appendingPathComponent("\(today)-Daily.md")
+        let standardURL = dailyDir.appendingPathComponent("\(today).md")
+        let fileURL: URL
+        var content: String
+        if FileManager.default.fileExists(atPath: dailySuffixedURL.path) {
+            fileURL = dailySuffixedURL
+            guard GuardianConfig.isSafeDestination(fileURL, allowedExtensions: ["md"]),
+                  !GuardianConfig.isSymlink(at: fileURL),
+                  let existing = try? String(contentsOf: fileURL, encoding: .utf8) else { return }
+            content = existing
+        } else {
+            fileURL = standardURL
+            guard GuardianConfig.isSafeDestination(fileURL, allowedExtensions: ["md"]),
+                  !GuardianConfig.isSymlink(at: fileURL) else { return }
+            content = (try? String(contentsOf: fileURL, encoding: .utf8)) ?? "# \(today)\n"
+        }
 
         let header = "### 🐇 Sessions Focus (Break Guardian)"
         if let range = content.range(of: header) {
@@ -663,6 +814,7 @@ final class SystemBridge {
             let block = "\(header)\n\(entry)\n\n"
             content.insert(contentsOf: block, at: debriefRange.lowerBound)
         } else {
+            if !content.hasSuffix("\n") { content.append("\n") }
             content.append("\n\(header)\n\(entry)\n")
         }
 

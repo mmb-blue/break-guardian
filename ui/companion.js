@@ -63,6 +63,7 @@
     if (typeof dockBtn.setPointerCapture === "function") {
       try { dockBtn.setPointerCapture(e.pointerId); } catch (_) {}
     }
+    postCompanion({ type: "dragStart" });
   });
   dockBtn.addEventListener("pointermove", (e) => {
     if (!dragState || e.pointerId !== dragState.pointerId) return;
@@ -72,13 +73,9 @@
     dragState.moved = true;
     suppressNextClick = true;
     dockBtn.classList.add("is-dragging");
-    const dx = e.screenX - dragState.lastX;
-    const dy = e.screenY - dragState.lastY;
     dragState.lastX = e.screenX;
     dragState.lastY = e.screenY;
-    if (dx !== 0 || dy !== 0) {
-      postCompanion({ type: "dragBy", dx, dy });
-    }
+    postCompanion({ type: "dragMove" });
   });
   const endDrag = (e) => {
     if (!dragState || (e && e.pointerId !== undefined && e.pointerId !== dragState.pointerId)) return;
@@ -87,7 +84,7 @@
     if (didMove) {
       suppressNextClick = true;
       setTimeout(() => { suppressNextClick = false; }, 120);
-      postCompanion({ type: "refreshProximity" });
+      postCompanion({ type: "dragEnd" });
     }
     dragState = null;
   };

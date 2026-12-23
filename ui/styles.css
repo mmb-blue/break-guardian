@@ -776,6 +776,23 @@ body.browser-preview {
   gap: 7px;
 }
 
+.chain-next-btn {
+  width: 100%;
+  border-color: rgba(110, 231, 183, 0.30);
+  background: rgba(110, 231, 183, 0.09);
+  color: var(--accent-focus);
+}
+
+.chain-next-btn:hover {
+  background: rgba(110, 231, 183, 0.16);
+}
+
+.music-warmup-hint {
+  font-size: 11px;
+  color: var(--accent-water);
+  padding: 2px 4px;
+}
+
 .lunch-copy {
   margin: 0;
   font-size: 12px;
@@ -940,6 +957,8 @@ body.browser-preview {
 }
 
 .settings-hint {
+  flex: 1;
+  min-width: 0;
   font-size: 10.5px;
   color: var(--text-muted);
   overflow: hidden;
