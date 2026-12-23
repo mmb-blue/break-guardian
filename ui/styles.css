@@ -1069,6 +1069,19 @@ body.browser-preview {
   pointer-events: none;
 }
 
+/* Subtle phase tinting on bunny sprite (pause/sleep stay untouched; row 3 already carries warm peach) */
+.island-root[data-state="focus"] .bunny-sprite {
+  filter: sepia(0.05) hue-rotate(26deg) saturate(1.07);
+}
+
+.island-root[data-state="stretch"] .bunny-sprite:not([data-row="3"]) {
+  filter: sepia(0.6) saturate(1.45) hue-rotate(-28deg) brightness(1.01);
+}
+
+.island-root[data-state="overtime"] .bunny-sprite {
+  filter: sepia(0.22) saturate(1.15) hue-rotate(-14deg) brightness(1.01);
+}
+
 .bunny-sprite[data-mood="sleep"],
 .bunny-sprite[data-mood="pause"] {
   animation: bunnyDeepBreathe 3.8s ease-in-out infinite;

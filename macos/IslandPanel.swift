@@ -9,6 +9,15 @@ enum LocalWebViewGuard {
         "away", "pause", "pause_ready", "happy", "drink", "lunch"
     ]
     static let allowedFocusPhases: Set<String> = ["focus", "stretch", "overtime"]
+    static let allowedCompanionPhases: Set<String> = [
+        "sleep", "focus", "stretch", "overtime", "pause", "pause_ready",
+        "interstitial", "away", "lunch", "meeting"
+    ]
+
+    static func sanitizedCompanionPhase(_ raw: Any?, fallback: String) -> String {
+        guard let str = raw as? String, allowedCompanionPhases.contains(str) else { return fallback }
+        return str
+    }
 
     static func configureTransparentBackground(_ webView: WKWebView) {
         webView.underPageBackgroundColor = .clear
@@ -555,7 +564,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             if (restored["companionOut"] as? Bool) == true {
                 let rPhase = restored["phase"] as? String ?? "sleep"
                 let rMood = LocalWebViewGuard.allowedMoods.contains(rPhase) ? rPhase : "focus"
-                companion.show(onScreenIndex: selectedScreenIndex, mood: rMood, timerText: "…", language: config.language)
+                companion.show(onScreenIndex: selectedScreenIndex, mood: rMood, phase: rPhase, timerText: "…", language: config.language)
             }
         }
         pushHostState(triggerLunch: false)
@@ -1183,10 +1192,11 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             let out = body["out"] as? Bool ?? false
             let rawMood = body["mood"] as? String ?? "focus"
             let mood = LocalWebViewGuard.allowedMoods.contains(rawMood) ? rawMood : "focus"
+            let phase = LocalWebViewGuard.sanitizedCompanionPhase(body["phase"], fallback: activePhase)
             let timerText = String((body["timer"] as? String ?? "Zzz").prefix(32))
             logger.log(source: .user, event: out ? "COMPANION_OUT" : "COMPANION_IN", mode: activePhase, details: "mood=\(mood)")
             if out {
-                companion.show(onScreenIndex: selectedScreenIndex, mood: mood, timerText: timerText, language: config.language)
+                companion.show(onScreenIndex: selectedScreenIndex, mood: mood, phase: phase, timerText: timerText, language: config.language)
             } else {
                 companion.hide()
             }
@@ -1227,8 +1237,9 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         case "companionSync":
             let rawMood = body["mood"] as? String ?? "focus"
             let mood = LocalWebViewGuard.allowedMoods.contains(rawMood) ? rawMood : "focus"
+            let phase = LocalWebViewGuard.sanitizedCompanionPhase(body["phase"], fallback: activePhase)
             let timerText = String((body["timer"] as? String ?? "Zzz").prefix(32))
-            companion.sync(mood: mood, timerText: timerText, language: config.language)
+            companion.sync(mood: mood, phase: phase, timerText: timerText, language: config.language)
 
         default:
             break

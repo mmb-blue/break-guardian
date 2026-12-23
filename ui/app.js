@@ -687,7 +687,7 @@
 
     if (state.companionOut) {
       const companionMood = currentBunnyMood({ ignoreHover: true });
-      sendToHost({ type: "companionSync", mood: companionMood, timer: pillText.textContent });
+      sendToHost({ type: "companionSync", mood: companionMood, phase: visualState, timer: pillText.textContent });
     }
     syncWindowSize();
     persistSessionState();
@@ -1054,7 +1054,10 @@
   cardBunnyBtn.addEventListener("click", () => {
     state.companionOut = !state.companionOut;
     const mood = currentBunnyMood({ ignoreHover: true });
-    sendToHost({ type: "toggleCompanion", out: state.companionOut, mood, timer: pillText.textContent });
+    const phase = (state.inMeeting && ["focus", "stretch", "overtime"].includes(state.phase))
+      ? "meeting"
+      : state.phase;
+    sendToHost({ type: "toggleCompanion", out: state.companionOut, mood, phase, timer: pillText.textContent });
     render();
   });
 

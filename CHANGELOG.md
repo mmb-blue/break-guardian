@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.6.6 — 2026-12-23
+
+### Improved & Fixed
+- **Subtle phase tinting on bunny sprite:** Added calibrated CSS phase filters on `.bunny-sprite` across both the island and floating companion (`focus` subtle mint tint, `stretch` pre-landing warm peach matching row 3 on non-stretch frames including hover `listening`, `overtime` soft warm cream with reduced blue, and `pause`/`sleep` kept untouched), plus `data-row` tracking in `bunny.js` and phase syncing through `IslandPanel` / `CompanionPanel`.
+- **MacBook hardware notch support & session resilience (`a3609b3`):** Wrapped the MacBook hardware notch with smooth wing layout, session persistence/restoration across app restarts, and expanded 10-row sprite animations (`bunny-sprites.png`).
+
+## v2.6.5 — 2026-12-23
+
+### Improved
+- **Always-visible floating companion status pill:** Kept the detached bunny timer pill visible at all times while revealing the corner reset button smoothly on hover.
+
 ## v2.6.4 — 2026-12-23
 
 ### Fixed & Improved

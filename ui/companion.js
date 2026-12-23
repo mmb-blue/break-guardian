@@ -8,6 +8,7 @@
   const i18n = window.BreakGuardianI18N;
 
   let hostMood = "focus";
+  let hostPhase = "focus";
   let hostLang = "en";
   let lastTimer = "Zzz";
   let isHovering = false;
@@ -16,6 +17,7 @@
   function applyMood() {
     const keepMood = hostMood === "drink" || hostMood === "happy";
     const effectiveMood = (!keepMood && (isHovering || isNear)) ? "listening" : hostMood;
+    stage.setAttribute("data-state", hostPhase);
     window.BreakGuardianBunny.setMood(sprite, effectiveMood);
   }
 
@@ -125,6 +127,13 @@
         hoverPill.textContent = i18n
           ? i18n.t(hostLang, "companionPillTimer", { timer: lastTimer })
           : lastTimer;
+      }
+      if (typeof payload.phase === "string" && payload.phase) {
+        hostPhase = payload.phase;
+        stage.setAttribute("data-state", hostPhase);
+      } else if (typeof payload.mood === "string" && payload.mood && payload.mood !== "listening") {
+        hostPhase = payload.mood;
+        stage.setAttribute("data-state", hostPhase);
       }
       if (typeof payload.mood === "string" && payload.mood && payload.mood !== hostMood) {
         hostMood = payload.mood;

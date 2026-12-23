@@ -22,7 +22,7 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
     private var lastNearState: Bool = false
     private var lastHoverState: Bool = false
     private var isLoaded: Bool = false
-    private var pendingSync: (mood: String, timerText: String, language: String)?
+    private var pendingSync: (mood: String, phase: String, timerText: String, language: String)?
     private var dragOffset: NSPoint?
     private(set) var hasCustomPosition: Bool = false
     var onDockRequested: (() -> Void)?
@@ -79,7 +79,7 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
         }
     }
 
-    func show(onScreenIndex index: Int, mood: String, timerText: String, language: String = "en") {
+    func show(onScreenIndex index: Int, mood: String, phase: String = "sleep", timerText: String, language: String = "en") {
         currentScreenIndex = index
         let frameOffScreen = !NSScreen.screens.contains { $0.visibleFrame.intersects(panel.frame) }
         if !isVisible || frameOffScreen {
@@ -88,7 +88,7 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
         positionAtCornerIfNeeded(force: !isVisible || frameOffScreen)
         isVisible = true
         panel.orderFrontRegardless()
-        sync(mood: mood, timerText: timerText, language: language)
+        sync(mood: mood, phase: phase, timerText: timerText, language: language)
         startProximityWatch()
     }
 
@@ -188,11 +188,11 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
         return next
     }
 
-    func sync(mood: String, timerText: String, language: String = "en") {
+    func sync(mood: String, phase: String = "sleep", timerText: String, language: String = "en") {
         guard isVisible else { return }
-        pendingSync = (mood, timerText, language)
+        pendingSync = (mood, phase, timerText, language)
         guard isLoaded else { return }
-        let payload: [String: Any] = ["mood": mood, "timer": timerText, "language": language]
+        let payload: [String: Any] = ["mood": mood, "phase": phase, "timer": timerText, "language": language]
         DispatchQueue.main.async { [weak self] in
             self?.webView.callAsyncJavaScript(
                 "window.CompanionHost && window.CompanionHost.sync(payload);",
@@ -225,7 +225,7 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isLoaded = true
         if let pending = pendingSync, isVisible {
-            sync(mood: pending.mood, timerText: pending.timerText, language: pending.language)
+            sync(mood: pending.mood, phase: pending.phase, timerText: pending.timerText, language: pending.language)
         }
     }
 

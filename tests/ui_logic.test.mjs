@@ -1165,3 +1165,54 @@ test("MacBook notched screen wraps around 179x32 notch with compact wings and re
   assert.equal(flatResize.height, 40);
   assert.equal(flatResize.anchorX, undefined);
 });
+
+test("bunny.js exposes data-row for stretch frames and companion preserves phase data-state on hover", () => {
+  const timeouts = [];
+  const sprite = createFakeElement("companion-bunny-sprite");
+  const stage = createFakeElement("stage");
+  const hoverPill = createFakeElement("hover-pill");
+  const dockBtn = createFakeElement("dock-btn");
+  const resetBtn = createFakeElement("reset-corner-btn");
+  const slot = createFakeElement("bunny-slot");
+
+  const byId = { "bunny-slot": slot, "hover-pill": hoverPill, "dock-btn": dockBtn, "reset-corner-btn": resetBtn };
+  const ctx = vm.createContext({
+    window: {},
+    document: {
+      documentElement: { lang: "en" },
+      createElement() { return sprite; },
+      getElementById(id) { return byId[id] || createFakeElement(id); },
+      querySelector(sel) { return sel === ".stage" ? stage : null; },
+      querySelectorAll() { return []; }
+    },
+    setTimeout(fn, ms) { timeouts.push({ fn, ms }); return timeouts.length; },
+    clearTimeout() {},
+    setInterval() { return 1; },
+    clearInterval() {},
+    Math, String, Boolean, Number, Array, Object
+  });
+  ctx.window = ctx;
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/companion.js"), "utf8"), ctx);
+
+  // Sync to stretch phase: resting frame uses row 2, stretch burst switches to row 3
+  ctx.CompanionHost.sync({ mood: "stretch", phase: "stretch", timer: "01:39" });
+  assert.equal(stage.getAttribute("data-state"), "stretch");
+  assert.equal(sprite.getAttribute("data-row"), "2");
+
+  // Trigger rest wait -> stretch burst step 0 (row 3)
+  timeouts.at(-1).fn();
+  assert.equal(sprite.getAttribute("data-row"), "3");
+
+  // Hovering switches mood to listening (row 1) while keeping data-state="stretch"
+  ctx.CompanionHost.setProximity(true, true);
+  assert.equal(stage.getAttribute("data-state"), "stretch");
+  assert.equal(sprite.getAttribute("data-mood"), "listening");
+  assert.equal(sprite.getAttribute("data-row"), "1");
+
+  // Pause restores data-state="pause" (no tint filter)
+  ctx.CompanionHost.sync({ mood: "pause", phase: "pause", timer: "00:12" });
+  assert.equal(stage.getAttribute("data-state"), "pause");
+});

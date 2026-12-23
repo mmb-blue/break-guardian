@@ -128,6 +128,7 @@
     const x = col * 50; // 3 cols -> 0%, 50%, 100%
     const y = +(row * (100 / (SPRITE_ROWS - 1))).toFixed(4); // 10 rows -> 0%..100%
     el.style.backgroundPosition = `${x}% ${y}%`;
+    el.setAttribute("data-row", String(row));
     el.classList.remove("is-startle");
     if (cls) el.classList.add(cls);
   }
