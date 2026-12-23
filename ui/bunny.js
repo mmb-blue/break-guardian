@@ -1,27 +1,135 @@
 (function (global) {
-  const SPRITE_ANIMS = {
-    sleep:       { row: 0, seq: [0, 1, 2], organic: { restMin: 3200, restRange: 3000, advanceChance: 0.45, advanceMs: 550, blinkMs: 600 } },
-    listening:   { row: 1, seq: [1, 0, 2], organic: { restMin: 1800, restRange: 2200, advanceChance: 0.50, advanceMs: 480, blinkMs: 520 } },
-    focus:       { row: 2, seq: [0, 1, 2], organic: { restMin: 3600, restRange: 3800, advanceChance: 0.38, advanceMs: 420, blinkMs: 340 } },
-    meeting:     { row: 2, seq: [0, 1, 2], organic: { restMin: 4000, restRange: 4000, advanceChance: 0,    advanceMs: 0,   blinkMs: 320 } },
-    stretch:     { row: 3, seq: [0, 1, 1], organic: { restMin: 2600, restRange: 2600, advanceChance: 0.50, advanceMs: 650, blinkMs: 650 } },
-    overtime:    { row: 4, seq: [0, 1, 2], organic: { restMin: 3200, restRange: 3600, advanceChance: 0.25, advanceMs: 380, blinkMs: 360 } },
-    away:        { row: 1, seq: [0, 1, 2], organic: { restMin: 3600, restRange: 3600, advanceChance: 0.40, advanceMs: 520, blinkMs: 520 } },
-    pause:       { row: 0, seq: [0, 1, 2], organic: { restMin: 3000, restRange: 2800, advanceChance: 0.45, advanceMs: 520, blinkMs: 580 } },
-    pause_ready: { row: 4, seq: [0, 1, 2, 1], ms: 260 },
-    happy:       { row: 4, seq: [0, 1, 2, 1], ms: 320 },
-    drink:       { row: 5, seq: [0, 1, 2, 1], ms: 340 },
-    lunch:       { row: 6, seq: [0, 1, 2], organic: { restMin: 2600, restRange: 2800, advanceChance: 0.55, advanceMs: 480, blinkMs: 520 } }
-  };
-
-  const SPRITE_ROWS = 7;
+  const SPRITE_ROWS = 10;
   const instances = new WeakMap();
 
-  function applyFrame(el, cfg, step) {
-    const col = cfg.seq[step % cfg.seq.length];
+  const randInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
+
+  function buildSequenceBurst(row, pairs, tailFrame) {
+    const steps = [];
+    for (let i = 0; i < pairs.length; i++) {
+      steps.push(pairs[i]);
+    }
+    if (tailFrame) steps.push(tailFrame);
+    return steps;
+  }
+
+  const MOOD_PROGRAMS = {
+    sleep: {
+      base: { row: 0, col: 0 },
+      restMs: [6500, 18000],
+      pickSteps: () => [{ row: 0, col: Math.random() < 0.5 ? 1 : 2, ms: randInt(580, 760) }]
+    },
+    pause: {
+      base: { row: 0, col: 0 },
+      restMs: [6500, 18000],
+      pickSteps: () => [{ row: 0, col: Math.random() < 0.5 ? 1 : 2, ms: randInt(580, 760) }]
+    },
+    listening: {
+      base: { row: 1, col: 1 },
+      restMs: [2800, 7500],
+      pickSteps: () => [{ row: 1, col: Math.random() < 0.5 ? 0 : 2, ms: randInt(460, 650) }]
+    },
+    away: {
+      base: { row: 1, col: 0 },
+      restMs: [4500, 12000],
+      pickSteps: () => [{ row: 1, col: Math.random() < 0.45 ? 1 : 2, ms: 540 }]
+    },
+    focus: {
+      base: { row: 2, col: 0 },
+      restMs: [10000, 56000],
+      pickSteps: () => {
+        const roll = Math.random();
+        if (roll < 0.45) {
+          return [
+            { row: 9, col: 0, ms: 460 },
+            { row: 9, col: 1, ms: 340 },
+            { row: 9, col: 0, ms: 250 },
+            { row: 9, col: 1, ms: 360 },
+            { row: 9, col: 2, ms: 620 }
+          ];
+        }
+        if (roll < 0.75) {
+          return [
+            { row: 2, col: 1, ms: 420 },
+            { row: 2, col: 2, ms: 480 }
+          ];
+        }
+        return [{ row: 2, col: 2, ms: 520 }];
+      }
+    },
+    meeting: {
+      base: { row: 2, col: 0 },
+      restMs: [8000, 22000],
+      pickSteps: () => [{ row: 2, col: 2, ms: 400 }]
+    },
+    tired: {
+      base: { row: 2, col: 0 },
+      restMs: [15000, 44000],
+      pickSteps: () => {
+        const nods = randInt(2, 3);
+        const steps = [{ row: 7, col: 0, ms: randInt(950, 1400) }];
+        for (let i = 0; i < nods; i++) {
+          steps.push({ row: 7, col: 1, ms: randInt(1000, 1450) });
+          steps.push({ row: 7, col: 2, ms: randInt(480, 650), cls: "is-startle" });
+          if (i < nods - 1) {
+            steps.push({ row: 7, col: 0, ms: randInt(1100, 1900) });
+          }
+        }
+        steps.push({ row: 2, col: 2, ms: 550 });
+        return steps;
+      }
+    },
+    stretch: {
+      base: { row: 2, col: 0 },
+      restMs: [8000, 18000],
+      pickSteps: () => [
+        { row: 3, col: 0, ms: 720 },
+        { row: 3, col: 1, ms: 1350 },
+        { row: 3, col: 2, ms: 1150 },
+        { row: 3, col: 0, ms: 500 }
+      ]
+    },
+    overtime: {
+      base: { row: 8, col: 2 },
+      restMs: [10000, 42000],
+      pickSteps: () => {
+        if (Math.random() < 0.68) {
+          const taps = randInt(3, 5);
+          const steps = [{ row: 8, col: 0, ms: 720 }];
+          for (let i = 0; i < taps; i++) {
+            steps.push({ row: 8, col: 1, ms: 210 });
+            steps.push({ row: 8, col: 0, ms: 230 });
+          }
+          steps.push({ row: 8, col: 2, ms: 900 });
+          return steps;
+        }
+        return [{ row: 2, col: 2, ms: 620 }];
+      }
+    },
+    lunch: {
+      base: { row: 6, col: 0 },
+      restMs: [10000, 56000],
+      pickSteps: () => {
+        const bites = randInt(4, 6);
+        const pairs = [];
+        for (let i = 0; i < bites; i++) {
+          pairs.push({ row: 6, col: 1, ms: 190 });
+          pairs.push({ row: 6, col: 2, ms: 210 });
+        }
+        return buildSequenceBurst(6, pairs, { row: 6, col: 2, ms: 460 });
+      }
+    },
+    pause_ready: { row: 4, seq: [0, 1, 2, 1], ms: 260 },
+    happy:       { row: 4, seq: [0, 1, 2, 1], ms: 320 },
+    drink:       { row: 5, seq: [0, 1, 0, 1, 2], ms: 900 }
+  };
+
+  function applySpriteCell(el, row, col, cls = "") {
     const x = col * 50; // 3 cols -> 0%, 50%, 100%
-    const y = +(cfg.row * (100 / (SPRITE_ROWS - 1))).toFixed(4); // 7 rows -> 0%..100%
+    const y = +(row * (100 / (SPRITE_ROWS - 1))).toFixed(4); // 10 rows -> 0%..100%
     el.style.backgroundPosition = `${x}% ${y}%`;
+    el.classList.remove("is-startle");
+    if (cls) el.classList.add(cls);
   }
 
   function clearTimers(state) {
@@ -35,25 +143,31 @@
     }
   }
 
-  function scheduleOrganicStep(el, state, cfg) {
+  function runSteps(el, state, steps, done) {
     const token = state.token;
-    const o = cfg.organic;
-    const restMs = o.restMin + Math.floor(Math.random() * o.restRange);
+    let idx = 0;
+    const next = () => {
+      if (instances.get(el)?.token !== token) return;
+      if (idx >= steps.length) {
+        done();
+        return;
+      }
+      const s = steps[idx++];
+      applySpriteCell(el, s.row, s.col, s.cls || "");
+      state.timeout = setTimeout(next, s.ms);
+    };
+    next();
+  }
+
+  function scheduleProgramCycle(el, state, prog) {
+    const token = state.token;
+    applySpriteCell(el, prog.base.row, prog.base.col);
+    const waitMs = randInt(prog.restMs[0], prog.restMs[1]);
     state.timeout = setTimeout(() => {
       if (instances.get(el)?.token !== token) return;
-
-      // Pick ONE random micro-movement (hop/advance OR eyes/head), never chained back-to-back
-      const doAdvance = o.advanceChance > 0 && Math.random() < o.advanceChance;
-      const actionStep = doAdvance ? 1 : 2;
-      const actionMs = doAdvance ? o.advanceMs : o.blinkMs;
-      applyFrame(el, cfg, actionStep);
-
-      state.timeout = setTimeout(() => {
-        if (instances.get(el)?.token !== token) return;
-        applyFrame(el, cfg, 0);
-        scheduleOrganicStep(el, state, cfg);
-      }, actionMs);
-    }, restMs);
+      const steps = prog.pickSteps();
+      runSteps(el, state, steps, () => scheduleProgramCycle(el, state, prog));
+    }, waitMs);
   }
 
   function startLoop(el, mood) {
@@ -62,21 +176,21 @@
 
     clearTimers(state);
     state.token += 1;
-    const cfg = SPRITE_ANIMS[mood] || SPRITE_ANIMS.sleep;
+    const cfg = MOOD_PROGRAMS[mood] || MOOD_PROGRAMS.sleep;
     state.mood = mood;
     state.step = 0;
-    applyFrame(el, cfg, 0);
 
-    if (cfg.organic) {
-      scheduleOrganicStep(el, state, cfg);
+    if (cfg.pickSteps) {
+      instances.set(el, state);
+      scheduleProgramCycle(el, state, cfg);
     } else {
+      applySpriteCell(el, cfg.row, cfg.seq[0]);
       state.timer = setInterval(() => {
         state.step += 1;
-        applyFrame(el, cfg, state.step);
+        applySpriteCell(el, cfg.row, cfg.seq[state.step % cfg.seq.length]);
       }, cfg.ms);
+      instances.set(el, state);
     }
-
-    instances.set(el, state);
   }
 
   global.BreakGuardianBunny = {

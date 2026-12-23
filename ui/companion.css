@@ -126,7 +126,54 @@ html, body {
   width: 100%;
   height: 100%;
   background-image: url("assets/bunny-sprites.png");
-  background-size: 300% 700%;
+  background-size: 300% 1000%;
   background-repeat: no-repeat;
+  transform-origin: 50% 90%;
+  will-change: transform;
   pointer-events: none;
+}
+
+.bunny-sprite[data-mood="sleep"],
+.bunny-sprite[data-mood="pause"] {
+  animation: bunnyDeepBreathe 3.8s ease-in-out infinite;
+}
+
+.bunny-sprite[data-mood="tired"] {
+  animation: bunnyTiredBreathe 3.2s ease-in-out infinite;
+}
+
+.bunny-sprite[data-mood="focus"],
+.bunny-sprite[data-mood="overtime"],
+.bunny-sprite[data-mood="lunch"],
+.bunny-sprite[data-mood="listening"] {
+  animation: bunnySoftBreathe 4.2s ease-in-out infinite;
+}
+
+.bunny-sprite.is-startle {
+  animation: bunnyStartle 0.45s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+@keyframes bunnyDeepBreathe {
+  0%, 100% { transform: scaleY(1) scaleX(1); }
+  45%, 58% { transform: scaleY(1.045) scaleX(1.018); }
+}
+
+@keyframes bunnyTiredBreathe {
+  0%, 100% { transform: scaleY(1) scaleX(1); }
+  50% { transform: scaleY(1.035) scaleX(0.992); }
+}
+
+@keyframes bunnySoftBreathe {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(1.022); }
+}
+
+@keyframes bunnyStartle {
+  0% { transform: translateY(2px) scaleY(0.94); }
+  35% { transform: translateY(-4px) scaleY(1.05); }
+  100% { transform: translateY(0px) scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bunny-sprite { animation: none !important; }
 }

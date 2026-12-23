@@ -84,6 +84,8 @@ Run the interactive setup wizard (`EN`/`FR`, music app, daily log target) and he
 
 To keep it running automatically on login via `launchd`, see [docs/integrations.md](docs/integrations.md#4-launchagent-auto-start).
 
+> **Note — MacBook Notch & Menu Bar Space:** On MacBooks with a hardware notch, Break Guardian wraps directly around the notch (`32 px` left wing for the bunny, `52 px` right wing for the timer). Because macOS provides a fixed width between app menus and the notch, keeping many third-party status icons open simultaneously can cause icons near the notch to collide with the pill or get clipped on narrow screens. Trim unused menu bar icons in **System Settings → Menu Bar** (or group them with a menu bar manager like *Ice* / *Hidden Bar*), or right-click the pill to move it to an external display.
+
 ---
 
 ## 🧰 CLI Commands

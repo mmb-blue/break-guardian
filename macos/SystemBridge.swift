@@ -15,6 +15,7 @@ final class SystemBridge {
     private var suppressCoreAudioDeadline: Date = .distantPast
     private var pendingFadeItems: [DispatchWorkItem] = []
     private let waterQueue = DispatchQueue(label: "breakGuardian.waterState")
+    private let sessionQueue = DispatchQueue(label: "breakGuardian.sessionState")
     private var musicPrefEnabled: Bool
 
     // MediaRemote dynamic symbols
@@ -702,6 +703,46 @@ final class SystemBridge {
                 try? GuardianConfig.writeAtomicSecure(out, to: url, privateFile: true)
             }
             return currentCount
+        }
+    }
+
+    // MARK: - Live Session Persistence (Survives App Updates & Restarts)
+    private var sessionStateURL: URL {
+        config.waterFileURL.deletingLastPathComponent().appendingPathComponent("session_state.json")
+    }
+
+    func saveSessionState(_ snapshot: [String: Any]) {
+        sessionQueue.async { [url = sessionStateURL] in
+            guard !GuardianConfig.isSymlink(at: url) else { return }
+            var payload = snapshot
+            payload["savedAtMs"] = Int64(Date().timeIntervalSince1970 * 1000)
+            payload["lunchDate"] = Self.todayString()
+            if let out = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) {
+                try? GuardianConfig.writeAtomicSecure(out, to: url, privateFile: true)
+            }
+        }
+    }
+
+    func loadSessionState() -> [String: Any]? {
+        sessionQueue.sync {
+            let url = sessionStateURL
+            guard !GuardianConfig.isSymlink(at: url),
+                  let data = try? Data(contentsOf: url),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return nil
+            }
+            if (json["lunchDate"] as? String) == Self.todayString(),
+               (json["lunchDoneToday"] as? Bool) == true {
+                markLunchDone()
+            }
+            guard let savedAtMs = (json["savedAtMs"] as? NSNumber)?.doubleValue else {
+                return nil
+            }
+            let ageMs = (Date().timeIntervalSince1970 * 1000) - savedAtMs
+            guard ageMs >= 0 && ageMs <= 6 * 3600 * 1000 else {
+                return nil
+            }
+            return json
         }
     }
 

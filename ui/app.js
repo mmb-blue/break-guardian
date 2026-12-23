@@ -9,6 +9,8 @@
   const pillText = document.getElementById("pill-text");
   const pillWaterBtn = document.getElementById("pill-water-btn");
   const pillWaterCount = document.getElementById("pill-water-count");
+  const nookLiquidSvg = document.getElementById("nook-liquid-svg");
+  const nookLiquidPath = document.getElementById("nook-liquid-path");
 
   const cardStateBadge = document.getElementById("card-state-badge");
   const cardSubtitle = document.getElementById("card-subtitle");
@@ -105,6 +107,9 @@
   let happyRenderTimer = null;
   let warmupHintTimer = null;
   let copyAiTimer = null;
+  let sessionPersistReady = false;
+  let lastSavedSessionJson = "";
+  let inputPersistTimer = null;
 
   const state = {
     language: "en",
@@ -135,6 +140,9 @@
     screenCount: 1,
     screenIndex: 1,
     screenLabel: "Main",
+    hasNotch: false,
+    notchWidth: 0,
+    notchHeight: 0,
     updateStatus: {
       currentVersion: "2.6.4",
       latestVersion: "2.6.4",
@@ -169,10 +177,13 @@
     blockStartMs: 0,
     targetSeconds: 3000,
     elapsedSeconds: 0,
+    focusSecondsSinceBreak: 0,
+    sleepEnteredAtMs: 0,
     preSignalMinutes: 5,
     stretchSignaled: false,
     landingSignaled: false,
     completedMinutes: 0,
+    completedSeconds: 0,
     pendingLunchFromFocus: false,
 
     awayWorkedMinutes: 0,
@@ -206,23 +217,89 @@
   }
 
   const nookWrapper = document.getElementById("nook-wrapper");
+  const DEFAULT_NOOK_SVG_PATH = "M 12,0 L 244,0 C 235.6,0 230,5.6 230,14 C 230,22 224.5,27 216,27 L 40,27 C 31.5,27 26,22 26,14 C 26,5.6 20.4,0 12,0 Z";
   let lastSentSizeKey = "";
 
+  function applyNotchVars() {
+    nookWrapper.classList.toggle("has-notch", state.hasNotch);
+    if (state.hasNotch) {
+      const notchW = Math.max(120, Math.round(state.notchWidth || 179));
+      const notchH = Math.max(24, Math.round(state.notchHeight || 32));
+      const wrapH = Math.max(40, notchH + 8);
+      nookWrapper.style.setProperty("--notch-width", `${notchW}px`);
+      nookWrapper.style.setProperty("--notch-height", `${notchH}px`);
+      nookWrapper.style.setProperty("--notch-wrapper-height", `${wrapH}px`);
+      return { notchW, notchH, wrapH };
+    }
+    nookWrapper.style.setProperty("--notch-width", "0px");
+    nookWrapper.style.setProperty("--notch-height", "0px");
+    nookWrapper.style.setProperty("--notch-wrapper-height", "40px");
+    return { notchW: 0, notchH: 0, wrapH: 40 };
+  }
+
   function syncWindowSize() {
+    const { notchW, notchH, wrapH } = applyNotchVars();
     if (!state.expanded) {
+      if (state.hasNotch) {
+        const leftWing = 32;
+        const rightWing = 52;
+        const innerW = leftWing + notchW + rightWing;
+        const totalW = 26 + innerW + 26;
+        const totalH = wrapH;
+        const xL = 26;
+        const xR = 26 + innerW;
+        const midY = Math.round(notchH * 0.5);
+        const pathD = `M 12,0 L ${xR + 14},0 C ${xR + 5.6},0 ${xR},5.6 ${xR},${midY} C ${xR},${notchH - 4} ${xR - 4},${notchH} ${xR - 10},${notchH} L ${xL + 10},${notchH} C ${xL + 4},${notchH} ${xL},${notchH - 4} ${xL},${midY} C ${xL},5.6 ${xL - 5.6},0 12,0 Z`;
+        nookWrapper.style.width = `${totalW}px`;
+        nookWrapper.style.height = `${totalH}px`;
+        root.style.width = `${innerW}px`;
+        if (nookLiquidSvg) {
+          nookLiquidSvg.setAttribute("width", String(totalW));
+          nookLiquidSvg.setAttribute("height", String(totalH));
+          nookLiquidSvg.setAttribute("viewBox", `0 0 ${totalW} ${totalH}`);
+        }
+        if (nookLiquidPath) {
+          nookLiquidPath.setAttribute("d", pathD);
+        }
+        const anchorX = 26 + leftWing + notchW * 0.5;
+        const key = `${totalW}|${totalH}|0|${anchorX}`;
+        if (key === lastSentSizeKey) return;
+        lastSentSizeKey = key;
+        sendToHost({ type: "resize", width: totalW, height: totalH, expanded: false, anchorX });
+        return;
+      }
+
+      nookWrapper.style.width = "";
+      nookWrapper.style.height = "";
+      root.style.width = "";
+      if (nookLiquidSvg) {
+        nookLiquidSvg.setAttribute("width", "256");
+        nookLiquidSvg.setAttribute("height", "40");
+        nookLiquidSvg.setAttribute("viewBox", "0 0 256 40");
+      }
+      if (nookLiquidPath) {
+        nookLiquidPath.setAttribute("d", DEFAULT_NOOK_SVG_PATH);
+      }
       const key = "256|40|0";
       if (key === lastSentSizeKey) return;
       lastSentSizeKey = key;
       sendToHost({ type: "resize", width: 256, height: 40, expanded: false });
       return;
     }
+
+    nookWrapper.style.width = "";
+    nookWrapper.style.height = "";
+    root.style.width = "";
     const measureAndSend = () => {
       const h = Math.ceil(root.getBoundingClientRect().height) + 4;
       const finalH = Math.max(200, h);
-      const key = `360|${finalH}|1`;
+      const anchorPart = state.hasNotch ? "|180" : "";
+      const key = `360|${finalH}|1${anchorPart}`;
       if (key === lastSentSizeKey) return;
       lastSentSizeKey = key;
-      sendToHost({ type: "resize", width: 360, height: finalH, expanded: true });
+      const msg = { type: "resize", width: 360, height: finalH, expanded: true };
+      if (state.hasNotch) msg.anchorX = 180;
+      sendToHost(msg);
     };
     // Measure synchronously after layout reflow so panel expands cleanly with zero rAF stall
     measureAndSend();
@@ -241,6 +318,9 @@
     return mins >= 11 * 60 + 30 && mins < 14 * 60 && !state.lunchDoneToday;
   }
 
+  const TIRED_THRESHOLD_SECONDS = 90 * 60;
+  const REST_RESET_SECONDS = 180;
+
   function currentBunnyMood({ ignoreHover = false } = {}) {
     const now = Date.now();
     if (now < state.drinkingUntil) return "drink";
@@ -252,7 +332,12 @@
     if (state.phase === "pause") {
       return state.pauseElapsedSeconds >= 180 ? "pause_ready" : "pause";
     }
-    return state.phase; // focus | stretch | overtime | away | lunch
+    if (state.phase === "focus") {
+      return (state.focusSecondsSinceBreak + state.elapsedSeconds) >= TIRED_THRESHOLD_SECONDS
+        ? "tired"
+        : "focus";
+    }
+    return state.phase; // stretch | overtime | away | lunch
   }
 
   const i18n = window.BreakGuardianI18N;
@@ -429,17 +514,35 @@
       pillText.textContent = state.pendingLunchFromFocus ? tr("pillInterstitialLunch") : tr("pillInterstitial");
     } else if (state.phase === "pause") {
       const suffix = state.pauseElapsedSeconds >= 180 ? " ✓" : "";
-      pillText.textContent = tr("pillPause", { mmss: formatMMSS(state.pauseElapsedSeconds), suffix });
+      if (state.hasNotch) {
+        pillText.textContent = state.pauseElapsedSeconds >= 180
+          ? `${formatMMSS(state.pauseElapsedSeconds)} ✓`
+          : `P ${formatMMSS(state.pauseElapsedSeconds)}`;
+      } else {
+        pillText.textContent = tr("pillPause", { mmss: formatMMSS(state.pauseElapsedSeconds), suffix });
+      }
     } else if (state.phase === "overtime") {
       const overMin = Math.max(1, Math.floor((state.elapsedSeconds - state.targetSeconds) / 60));
-      pillText.textContent = state.stillThereActive
-        ? tr("pillStillThere", { sec: state.stillThereRemainingSeconds })
-        : `${state.inMeeting ? tr("pillMicPrefix") : ""}+${overMin}m`;
+      if (state.hasNotch) {
+        pillText.textContent = state.stillThereActive
+          ? `${state.stillThereRemainingSeconds}s`
+          : `+${overMin}m`;
+      } else {
+        pillText.textContent = state.stillThereActive
+          ? tr("pillStillThere", { sec: state.stillThereRemainingSeconds })
+          : `${state.inMeeting ? tr("pillMicPrefix") : ""}+${overMin}m`;
+      }
     } else {
       const rem = Math.max(0, state.targetSeconds - state.elapsedSeconds);
-      pillText.textContent = state.stillThereActive
-        ? tr("pillStillThere", { sec: state.stillThereRemainingSeconds })
-        : (state.inMeeting ? `${tr("pillMicPrefix")}${formatMMSS(rem)}` : formatMMSS(rem));
+      if (state.hasNotch) {
+        pillText.textContent = state.stillThereActive
+          ? `${state.stillThereRemainingSeconds}s`
+          : formatMMSS(rem);
+      } else {
+        pillText.textContent = state.stillThereActive
+          ? tr("pillStillThere", { sec: state.stillThereRemainingSeconds })
+          : (state.inMeeting ? `${tr("pillMicPrefix")}${formatMMSS(rem)}` : formatMMSS(rem));
+      }
     }
 
     // Expanded panels
@@ -587,7 +690,55 @@
       sendToHost({ type: "companionSync", mood: companionMood, timer: pillText.textContent });
     }
     syncWindowSize();
+    persistSessionState();
   }
+
+  function buildSessionSnapshot() {
+    return {
+      phase: state.phase,
+      intent: intentInput ? intentInput.value : "",
+      interstitialNote: interstitialNote ? interstitialNote.value : "",
+      interstitialPauseIntent: interstitialPauseIntent ? interstitialPauseIntent.value : "",
+      awayNote: awayNote ? awayNote.value : "",
+      blockStartMs: state.blockStartMs,
+      targetSeconds: state.targetSeconds,
+      craftModeForBlock: Boolean(state.craftModeForBlock),
+      musicEnabled: Boolean(state.musicEnabled),
+      stretchSignaled: Boolean(state.stretchSignaled),
+      landingSignaled: Boolean(state.landingSignaled),
+      completedMinutes: state.completedMinutes,
+      completedSeconds: state.completedSeconds,
+      pendingLunchFromFocus: Boolean(state.pendingLunchFromFocus),
+      focusSecondsSinceBreak: state.focusSecondsSinceBreak,
+      sleepEnteredAtMs: state.sleepEnteredAtMs,
+      pauseStartMs: state.pauseStartMs,
+      pauseIntent: state.pauseIntent,
+      pauseMilestoneNotified: Boolean(state.pauseMilestoneNotified),
+      awayWorkedMinutes: state.awayWorkedMinutes,
+      awayDurationMinutes: state.awayDurationMinutes,
+      awayFrozenElapsed: state.awayFrozenElapsed,
+      companionOut: Boolean(state.companionOut),
+      lunchDoneToday: Boolean(state.lunchDoneToday)
+    };
+  }
+
+  function persistSessionState() {
+    if (!sessionPersistReady) return;
+    const snap = buildSessionSnapshot();
+    const json = JSON.stringify(snap);
+    if (json === lastSavedSessionJson) return;
+    lastSavedSessionJson = json;
+    sendToHost({ type: "saveSessionState", state: snap });
+  }
+
+  function scheduleInputPersist() {
+    clearTimeout(inputPersistTimer);
+    inputPersistTimer = setTimeout(persistSessionState, 250);
+  }
+
+  [intentInput, interstitialNote, interstitialPauseIntent, awayNote].forEach((el) => {
+    if (el) el.addEventListener("input", scheduleInputPersist);
+  });
 
   function setExpanded(next) {
     state.expanded = next;
@@ -597,14 +748,19 @@
   function triggerDrink() {
     state.waterCount += 1;
     state.lastLocalWaterAt = Date.now();
-    state.drinkingUntil = Date.now() + 2400;
+    state.drinkingUntil = Date.now() + 4800;
     sendToHost({ type: "drink", count: state.waterCount });
     render();
     clearTimeout(drinkRenderTimer);
-    drinkRenderTimer = setTimeout(render, 2450);
+    drinkRenderTimer = setTimeout(render, 4850);
   }
 
   function startFocusBlock() {
+    if (state.sleepEnteredAtMs > 0 && (Date.now() - state.sleepEnteredAtMs) >= REST_RESET_SECONDS * 1000) {
+      state.focusSecondsSinceBreak = 0;
+    }
+    state.sleepEnteredAtMs = 0;
+
     const rawCustom = parseInt(customMinutesInput.value, 10);
     const mins = state.isCustomMode
       ? (Number.isFinite(rawCustom) ? Math.max(1, Math.min(180, rawCustom)) : 35)
@@ -672,6 +828,7 @@
     if (!["focus", "stretch", "overtime"].includes(state.phase)) return;
     clearStillThereState();
     state.craftModeForBlock = false;
+    state.completedSeconds = Math.max(0, state.elapsedSeconds);
     state.completedMinutes = Math.max(1, Math.round(state.elapsedSeconds / 60));
     const overMin = Math.max(0, Math.floor((state.elapsedSeconds - state.targetSeconds) / 60));
     summaryDuration.textContent = overMin > 0
@@ -726,6 +883,8 @@
     sendToHost({ type: "goToSleep" });
 
     state.phase = "sleep";
+    state.focusSecondsSinceBreak = 0;
+    state.sleepEnteredAtMs = Date.now();
     state.happyUntil = Date.now() + 2000;
     state.expanded = false;
     render();
@@ -747,7 +906,7 @@
   });
 
   root.addEventListener("mouseleave", () => {
-    if (!state.expanded || isPinnedOpen()) return;
+    if (isNative || !state.expanded || isPinnedOpen()) return;
     clearTimeout(hoverCloseTimer);
     hoverCloseTimer = setTimeout(() => {
       if (state.expanded && !isPinnedOpen() && !isAnyInputFocused()) {
@@ -983,6 +1142,7 @@
     sendToHost({ type: "cancelBlock" });
     resetIdleToFocusMode();
     state.phase = "sleep";
+    state.sleepEnteredAtMs = Date.now();
     state.expanded = false;
     render();
   });
@@ -1029,6 +1189,8 @@
     intentInput.value = "";
     interstitialNote.value = "";
     interstitialPauseIntent.value = "";
+    state.focusSecondsSinceBreak += state.completedSeconds;
+    state.completedSeconds = 0;
     startPauseSession({ pauseIntent: pIntent, cutMusic });
   });
 
@@ -1046,9 +1208,12 @@
       intentInput.value = "";
       interstitialNote.value = "";
       interstitialPauseIntent.value = "";
+      state.focusSecondsSinceBreak += state.completedSeconds;
+      state.completedSeconds = 0;
       state.pinnedByRecovery = false;
       resetIdleToFocusMode();
       state.phase = "sleep";
+      state.sleepEnteredAtMs = 0;
       state.expanded = true;
       sendToHost({ type: "prepareNextBlock" });
       render();
@@ -1078,9 +1243,12 @@
     intentInput.value = "";
     interstitialNote.value = "";
     interstitialPauseIntent.value = "";
+    state.focusSecondsSinceBreak += state.completedSeconds;
+    state.completedSeconds = 0;
     state.pinnedByRecovery = false;
     resetIdleToFocusMode();
     state.phase = "sleep";
+    state.sleepEnteredAtMs = Date.now();
     state.happyUntil = Date.now() + 1800;
     state.expanded = false;
     sendToHost({ type: "goToSleep" });
@@ -1093,7 +1261,11 @@
   document.getElementById("btn-lunch-skip-log").addEventListener("click", () => completeLunchAndSleep(false));
 
   document.getElementById("btn-resume-focus").addEventListener("click", () => {
+    if (state.pauseElapsedSeconds >= REST_RESET_SECONDS) {
+      state.focusSecondsSinceBreak = 0;
+    }
     state.phase = "sleep";
+    state.sleepEnteredAtMs = 0;
     resetIdleToFocusMode();
     state.expanded = true;
     render();
@@ -1101,8 +1273,12 @@
 
   document.getElementById("btn-pause-sleep").addEventListener("click", () => {
     if (state.phase !== "pause") return;
+    if (state.pauseElapsedSeconds >= REST_RESET_SECONDS) {
+      state.focusSecondsSinceBreak = 0;
+    }
     resetIdleToFocusMode();
     state.phase = "sleep";
+    state.sleepEnteredAtMs = Date.now();
     state.expanded = false;
     sendToHost({ type: "goToSleep" });
     render();
@@ -1118,6 +1294,9 @@
       minutes: state.awayWorkedMinutes,
       note
     });
+    if (state.awayDurationMinutes * 60 >= REST_RESET_SECONDS) {
+      state.focusSecondsSinceBreak = 0;
+    }
     awayNote.value = "";
     intentInput.value = "";
     startPauseSession({ pauseIntent: "", cutMusic: state.musicEnabled || state.musicPlaying });
@@ -1144,11 +1323,15 @@
 
   document.getElementById("btn-away-cancel").addEventListener("click", () => {
     if (state.phase !== "away") return;
+    if (state.awayDurationMinutes * 60 >= REST_RESET_SECONDS) {
+      state.focusSecondsSinceBreak = 0;
+    }
     awayNote.value = "";
     intentInput.value = "";
     state.pinnedByRecovery = false;
     resetIdleToFocusMode();
     state.phase = "sleep";
+    state.sleepEnteredAtMs = Date.now();
     state.expanded = false;
     sendToHost({ type: "cancelBlock" });
     render();
@@ -1218,6 +1401,9 @@
 
     if (state.phase === "pause") {
       state.pauseElapsedSeconds = Math.floor((Date.now() - state.pauseStartMs) / 1000);
+      if (state.pauseElapsedSeconds >= REST_RESET_SECONDS) {
+        state.focusSecondsSinceBreak = 0;
+      }
       if (!state.pauseMilestoneNotified && state.pauseElapsedSeconds >= 180) {
         state.pauseMilestoneNotified = true;
         sendToHost({ type: "pauseMilestone3m" });
@@ -1272,6 +1458,9 @@
       if (typeof payload.screenCount === "number") state.screenCount = Math.max(1, payload.screenCount);
       if (typeof payload.screenIndex === "number") state.screenIndex = Math.max(1, payload.screenIndex);
       if (typeof payload.screenLabel === "string") state.screenLabel = payload.screenLabel;
+      if (typeof payload.hasNotch === "boolean") state.hasNotch = payload.hasNotch;
+      if (typeof payload.notchWidth === "number") state.notchWidth = Math.max(0, payload.notchWidth);
+      if (typeof payload.notchHeight === "number") state.notchHeight = Math.max(0, payload.notchHeight);
       if (payload.updateStatus && typeof payload.updateStatus === "object") {
         state.updateStatus = { ...state.updateStatus, ...payload.updateStatus };
       }
@@ -1314,6 +1503,8 @@
         state.blockStartMs = Math.min(now, state.blockStartMs + sleptMs);
       } else if (state.phase === "pause") {
         state.pauseStartMs = Math.min(now, state.pauseStartMs + sleptMs);
+      } else if (state.phase === "sleep" && sleptSeconds >= REST_RESET_SECONDS) {
+        state.focusSecondsSinceBreak = 0;
       }
       render();
     },
@@ -1401,8 +1592,75 @@
         }, 6000);
       }
       render();
+    },
+    restoreSession(snap) {
+      if (!snap || typeof snap !== "object") return;
+      const savedAtMs = Number(snap.savedAtMs) || 0;
+      if (savedAtMs > 0 && (Date.now() - savedAtMs) > 6 * 3600 * 1000) return;
+
+      const allowedPhases = new Set(["sleep", "focus", "stretch", "overtime", "pause", "interstitial", "away"]);
+      const nextPhase = allowedPhases.has(snap.phase) ? snap.phase : "sleep";
+
+      if (intentInput && typeof snap.intent === "string") intentInput.value = snap.intent;
+      if (interstitialNote && typeof snap.interstitialNote === "string") interstitialNote.value = snap.interstitialNote;
+      if (interstitialPauseIntent && typeof snap.interstitialPauseIntent === "string") interstitialPauseIntent.value = snap.interstitialPauseIntent;
+      if (awayNote && typeof snap.awayNote === "string") awayNote.value = snap.awayNote;
+
+      if (typeof snap.targetSeconds === "number" && snap.targetSeconds >= 60) state.targetSeconds = snap.targetSeconds;
+      if (typeof snap.blockStartMs === "number") state.blockStartMs = snap.blockStartMs;
+      if (typeof snap.craftModeForBlock === "boolean") state.craftModeForBlock = snap.craftModeForBlock;
+      if (typeof snap.musicEnabled === "boolean") state.musicEnabled = snap.musicEnabled;
+      if (typeof snap.stretchSignaled === "boolean") state.stretchSignaled = snap.stretchSignaled;
+      if (typeof snap.landingSignaled === "boolean") state.landingSignaled = snap.landingSignaled;
+      if (typeof snap.completedMinutes === "number") state.completedMinutes = snap.completedMinutes;
+      if (typeof snap.completedSeconds === "number") state.completedSeconds = snap.completedSeconds;
+      if (typeof snap.pendingLunchFromFocus === "boolean") state.pendingLunchFromFocus = snap.pendingLunchFromFocus;
+      if (typeof snap.focusSecondsSinceBreak === "number" && snap.focusSecondsSinceBreak >= 0) {
+        state.focusSecondsSinceBreak = snap.focusSecondsSinceBreak;
+      }
+      if (typeof snap.sleepEnteredAtMs === "number") state.sleepEnteredAtMs = snap.sleepEnteredAtMs;
+      if (typeof snap.pauseStartMs === "number") state.pauseStartMs = snap.pauseStartMs;
+      if (typeof snap.pauseIntent === "string") state.pauseIntent = snap.pauseIntent;
+      if (typeof snap.pauseMilestoneNotified === "boolean") state.pauseMilestoneNotified = snap.pauseMilestoneNotified;
+      if (typeof snap.awayWorkedMinutes === "number") state.awayWorkedMinutes = snap.awayWorkedMinutes;
+      if (typeof snap.awayDurationMinutes === "number") state.awayDurationMinutes = snap.awayDurationMinutes;
+      if (typeof snap.awayFrozenElapsed === "number") state.awayFrozenElapsed = snap.awayFrozenElapsed;
+      if (typeof snap.companionOut === "boolean") state.companionOut = snap.companionOut;
+      if (typeof snap.lunchDoneToday === "boolean" && snap.lunchDoneToday) state.lunchDoneToday = true;
+
+      state.phase = nextPhase;
+      if (["focus", "stretch", "overtime"].includes(state.phase) && state.blockStartMs > 0) {
+        state.elapsedSeconds = Math.max(0, Math.floor((Date.now() - state.blockStartMs) / 1000));
+        const rem = state.targetSeconds - state.elapsedSeconds;
+        if (rem <= 0) {
+          state.phase = "overtime";
+          state.stretchSignaled = true;
+          state.landingSignaled = true;
+        } else if (rem <= state.preSignalMinutes * 60) {
+          state.phase = "stretch";
+          state.stretchSignaled = true;
+        } else {
+          state.phase = "focus";
+        }
+      } else if (state.phase === "pause" && state.pauseStartMs > 0) {
+        state.pauseElapsedSeconds = Math.max(0, Math.floor((Date.now() - state.pauseStartMs) / 1000));
+      } else if (state.phase === "interstitial") {
+        state.pinnedByRecovery = true;
+        summaryDuration.textContent = tr("summarySimple", { total: state.completedMinutes || 1 });
+        summaryHint.textContent = state.pendingLunchFromFocus ? tr("summaryHintLunch") : tr("summaryHintDone");
+        state.expanded = true;
+      } else if (state.phase === "away") {
+        state.pinnedByRecovery = true;
+        awaySummaryText.textContent = tr("awaySummary", { away: state.awayDurationMinutes, worked: state.awayWorkedMinutes });
+        state.expanded = true;
+      }
+
+      sessionPersistReady = true;
+      lastSavedSessionJson = JSON.stringify(buildSessionSnapshot());
+      render();
     }
   };
 
   render();
+  sessionPersistReady = true;
 })();

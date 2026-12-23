@@ -161,7 +161,7 @@ test("no magnet distortion & detached companion matches hostMood without floatin
   assert.match(compJs, /setProximity/);
 });
 
-test("focus bunny breathes calmly looking at user with random non-chained micro-movements", () => {
+test("bunny engine uses wide random intervals, burst sequences, and never resets timer on repeated setMood", () => {
   const sprite = createFakeElement("focus-bunny-sprite");
   const slot = createFakeElement("focus-slot");
 
@@ -187,10 +187,10 @@ test("focus bunny breathes calmly looking at user with random non-chained micro-
   const el = ctx.BreakGuardianBunny.mount(slot);
   ctx.BreakGuardianBunny.setMood(el, "focus");
 
-  // Starts calmly on col 0 (row 2 -> 0% 33.3333%)
-  assert.equal(sprite.style.backgroundPosition, "0% 33.3333%");
+  // Starts calmly on row 2 col 0 (10 rows -> 0% 22.2222%)
+  assert.equal(sprite.style.backgroundPosition, "0% 22.2222%");
 
-  // Repeated setMood(el, "focus") calls (like 1s render ticks) must NOT reset the breathing timer
+  // Repeated setMood(el, "focus") calls (like 1s render ticks) must NOT reset the organic timer
   const initialCount = timeouts.size;
   assert.equal(initialCount, 1);
   const [firstId] = timeouts.keys();
@@ -199,52 +199,72 @@ test("focus bunny breathes calmly looking at user with random non-chained micro-
 
   const seenPositions = [];
   const restDelays = [];
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 60; i++) {
     assert.equal(timeouts.size, 1);
     const [id, entry] = timeouts.entries().next().value;
     timeouts.delete(id);
-    if (sprite.style.backgroundPosition === "0% 33.3333%") {
+    if (sprite.style.backgroundPosition === "0% 22.2222%" && entry.ms >= 10000) {
       restDelays.push(entry.ms);
     }
     entry.fn();
     seenPositions.push(sprite.style.backgroundPosition);
   }
 
-  // Every breathing pause on col 0 must be >= 3600ms
-  assert.equal(restDelays.length >= 15, true);
-  assert.equal(restDelays.every((ms) => ms >= 3600 && ms <= 7400), true);
+  assert.equal(restDelays.length >= 10, true);
+  assert.equal(restDelays.every((ms) => ms >= 10000 && ms <= 56000), true);
+  assert.equal(seenPositions.some((p) => p.endsWith("22.2222%") && p !== "0% 22.2222%"), true, "focus must trigger row-2 micro-hops/smiles");
+  assert.equal(seenPositions.some((p) => p.endsWith("100%")), true, "focus must include ear-grooming micro-activity (row 9)");
 
-  // Both advance (50% 33.3333%) and eyes/head (100% 33.3333%) appear, and NEVER back-to-back without returning to 0% 33.3333%
-  assert.equal(seenPositions.includes("50% 33.3333%"), true);
-  assert.equal(seenPositions.includes("100% 33.3333%"), true);
-  for (let i = 1; i < seenPositions.length; i++) {
-    const prevNonRest = seenPositions[i - 1] !== "0% 33.3333%";
-    const currNonRest = seenPositions[i] !== "0% 33.3333%";
-    assert.equal(prevNonRest && currNonRest, false, "Micro-animations must never chain back-to-back");
-  }
-
-  // Overtime (+1m) must also breathe calmly on 0% 66.6667% (>= 3200ms) instead of blinking every 520ms
+  // Overtime waits patiently on row 8 col 2 (100% 88.8889%) and runs drawn foot taps (row 8 col 0 <-> col 1)
   ctx.BreakGuardianBunny.setMood(el, "overtime");
+  assert.equal(sprite.style.backgroundPosition, "100% 88.8889%");
+  const overtimeSeen = [];
+  for (let i = 0; i < 60; i++) {
+    const [id, entry] = timeouts.entries().next().value;
+    timeouts.delete(id);
+    entry.fn();
+    overtimeSeen.push(sprite.style.backgroundPosition);
+  }
+  assert.equal(overtimeSeen.includes("0% 88.8889%"), true);
+  assert.equal(overtimeSeen.includes("50% 88.8889%"), true);
+
+  // Lunch carrot plays multi-bite bursts (croc-croc-croc) instead of a single bite
+  ctx.BreakGuardianBunny.setMood(el, "lunch");
   assert.equal(sprite.style.backgroundPosition, "0% 66.6667%");
-  const overtimeRestDelays = [];
+  const [lunchRestId, lunchRestEntry] = timeouts.entries().next().value;
+  timeouts.delete(lunchRestId);
+  assert.equal(lunchRestEntry.ms >= 10000 && lunchRestEntry.ms <= 56000, true);
+  let lunchBurstFrames = 0;
+  lunchRestEntry.fn();
+  while (sprite.style.backgroundPosition !== "0% 66.6667%" && lunchBurstFrames < 25) {
+    lunchBurstFrames += 1;
+    const [id, entry] = timeouts.entries().next().value;
+    timeouts.delete(id);
+    entry.fn();
+  }
+  assert.equal(lunchBurstFrames >= 8, true, "lunch must execute multi-bite burst before returning to rest");
+
+  // Tired mixes calm focus with sleepy nod/startle clusters (row 7 -> 77.7778%)
+  ctx.BreakGuardianBunny.setMood(el, "tired");
+  assert.equal(sprite.style.backgroundPosition, "0% 22.2222%");
+  const tiredSeen = [];
   for (let i = 0; i < 16; i++) {
     const [id, entry] = timeouts.entries().next().value;
     timeouts.delete(id);
-    if (sprite.style.backgroundPosition === "0% 66.6667%") overtimeRestDelays.push(entry.ms);
     entry.fn();
+    tiredSeen.push(sprite.style.backgroundPosition);
   }
-  assert.equal(overtimeRestDelays.length >= 6, true);
-  assert.equal(overtimeRestDelays.every((ms) => ms >= 3200 && ms <= 6800), true);
+  assert.equal(tiredSeen.includes("50% 77.7778%"), true, "tired must nod off");
+  assert.equal(tiredSeen.includes("100% 77.7778%"), true, "tired must startle awake");
 
-  // Every persistent mood (sleep, pause, listening, away, meeting, stretch, lunch) must use calm organic breathing
+  // Every organic mood starts on its base frame and returns to base frame after completing its sequence
   const persistentExpectations = [
-    ["sleep", "0% 0%", 3200],
-    ["pause", "0% 0%", 3000],
-    ["listening", "50% 16.6667%", 1800],
-    ["away", "0% 16.6667%", 3600],
-    ["meeting", "0% 33.3333%", 4000],
-    ["stretch", "0% 50%", 2600],
-    ["lunch", "0% 100%", 2600]
+    ["sleep", "0% 0%", 6500],
+    ["pause", "0% 0%", 6500],
+    ["listening", "50% 11.1111%", 2800],
+    ["away", "0% 11.1111%", 4500],
+    ["meeting", "0% 22.2222%", 8000],
+    ["stretch", "0% 22.2222%", 8000]
   ];
   for (const [mood, restPos, minRest] of persistentExpectations) {
     ctx.BreakGuardianBunny.setMood(el, mood);
@@ -253,12 +273,15 @@ test("focus bunny breathes calmly looking at user with random non-chained micro-
     const [id, entry] = timeouts.entries().next().value;
     assert.equal(entry.ms >= minRest, true, `${mood} rest delay (${entry.ms}ms) must be >= ${minRest}ms`);
     timeouts.delete(id);
-    entry.fn(); // action frame
-    assert.equal(timeouts.size, 1);
-    const [id2, entry2] = timeouts.entries().next().value;
-    timeouts.delete(id2);
-    entry2.fn(); // must return to restPos
-    assert.equal(sprite.style.backgroundPosition, restPos, `${mood} must return to ${restPos} after single micro-movement`);
+    entry.fn();
+    let safety = 0;
+    while (sprite.style.backgroundPosition !== restPos && safety < 15) {
+      safety += 1;
+      const [sid, sentry] = timeouts.entries().next().value;
+      timeouts.delete(sid);
+      sentry.fn();
+    }
+    assert.equal(sprite.style.backgroundPosition, restPos, `${mood} must return to ${restPos} after sequence`);
   }
 
   // pause_ready (>= 3m pause) stays lively and runs via setInterval
@@ -431,7 +454,7 @@ test("adversarial edge cases: NaN custom timer, stretch->landing, away resume, s
   getEl("custom-minutes-input").value = "abc";
   getEl("btn-start").click();
   assert.equal(getEl("pill-text").textContent, "35:00");
-  assert.equal(posted.at(-1).minutes, 35);
+  assert.equal(posted.filter((m) => m.type === "startBlock").at(-1).minutes, 35);
 
   // 2. Stretch (-5m) AND Landing (0:00) must BOTH fire, and Mac sleep must NOT inflate elapsed time
   fakeNow += 30 * 60_000; // 10m worked + 20m Mac sleep wall-clock
@@ -880,4 +903,265 @@ test("Chain next block without break from interstitial and show music warmup hin
   ctx.BreakGuardianHost.showMusicWarmupHint("ytm-rs");
   assert.equal(getEl("music-warmup-hint").classList.contains("is-hidden"), false);
   assert.match(getEl("music-warmup-hint").textContent, /ytm-rs/);
+});
+
+test("Tired bunny mood triggers at 90 min cumulative focus without break and resets after 3-min break; drink lasts >3s", () => {
+  const intervals = [];
+  let fakeNow = 1_700_000_000_000;
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, createFakeElement(id));
+    return elements.get(id);
+  };
+
+  const preset50 = createFakeElement("preset-50");
+  preset50.setAttribute("data-mode", "focus");
+  preset50.setAttribute("data-minutes", "50");
+
+  const pillSprite = createFakeElement("pill-bunny-sprite");
+  let createdCount = 0;
+
+  const DateShim = class extends Date {
+    constructor(...args) { super(args.length ? args[0] : fakeNow); }
+    static now() { return fakeNow; }
+  };
+
+  const ctx = vm.createContext({
+    window: { webkit: { messageHandlers: { guardian: { postMessage() {} } } } },
+    document: {
+      activeElement: null,
+      documentElement: { lang: "en" },
+      body: createFakeElement("body"),
+      createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
+      getElementById: getEl,
+      querySelectorAll(sel) { return sel === ".preset-btn" ? [preset50] : []; }
+    },
+    Date: DateShim,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    Math, parseInt, Number, Boolean, String, Array, Object
+  });
+  ctx.window = ctx;
+  ctx.window.webkit = { messageHandlers: { guardian: { postMessage() {} } } };
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx);
+
+  const tick1s = intervals.find((i) => i.ms === 1000).fn;
+
+  // Drink glass lasts longer (~4.8s)
+  getEl("pill-water-btn").click();
+  assert.equal(pillSprite.getAttribute("data-mood"), "drink");
+  fakeNow += 3500;
+  tick1s();
+  ctx.BreakGuardianHost.applyHostState({});
+  assert.equal(pillSprite.getAttribute("data-mood"), "drink");
+  fakeNow += 2000;
+  ctx.BreakGuardianHost.applyHostState({});
+  assert.equal(pillSprite.getAttribute("data-mood"), "sleep");
+
+  // Block 1: 50 min focus (finish at 50m -> still focus at 44m, then wrap up at 50m)
+  preset50.click();
+  getEl("btn-start").click();
+  fakeNow += 44 * 60 * 1000;
+  tick1s();
+  assert.equal(pillSprite.getAttribute("data-mood"), "focus");
+  fakeNow += 6 * 60 * 1000;
+  tick1s();
+  getEl("btn-finish").click();
+  getEl("btn-next-block").click();
+
+  // Block 2: another 50 min block chained without break -> at +39m (89m total) still focus; at +40m (90m total, 10m left) switches to tired!
+  preset50.click();
+  getEl("btn-start").click();
+  fakeNow += 39 * 60 * 1000;
+  tick1s();
+  assert.equal(pillSprite.getAttribute("data-mood"), "focus");
+  fakeNow += 60 * 1000;
+  tick1s();
+  assert.equal(pillSprite.getAttribute("data-mood"), "tired");
+
+  // Take a real 3-min break -> resets cumulative counter back to focus
+  getEl("btn-finish").click();
+  getEl("btn-launch-pause").click();
+  fakeNow += 180 * 1000;
+  tick1s();
+  assert.equal(pillSprite.getAttribute("data-mood"), "pause_ready");
+  getEl("btn-resume-focus").click();
+  preset50.click();
+  getEl("btn-start").click();
+  assert.equal(pillSprite.getAttribute("data-mood"), "focus");
+});
+
+test("Session persistence emits saveSessionState on transitions and restoreSession resumes active focus & pause across updates", () => {
+  const posted = [];
+  let fakeNow = 1_700_000_000_000;
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, createFakeElement(id));
+    return elements.get(id);
+  };
+  const pillSprite = createFakeElement("pill-bunny-sprite");
+  let createdCount = 0;
+  const DateShim = class extends Date {
+    constructor(...args) { super(args.length ? args[0] : fakeNow); }
+    static now() { return fakeNow; }
+  };
+
+  const ctx = vm.createContext({
+    window: { webkit: { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } } },
+    document: {
+      activeElement: null,
+      documentElement: { lang: "en" },
+      body: createFakeElement("body"),
+      createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
+      getElementById: getEl,
+      querySelectorAll() { return []; }
+    },
+    Date: DateShim,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    Math, parseInt, Number, Boolean, String, Array, Object
+  });
+  ctx.window = ctx;
+  ctx.window.webkit = { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } };
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx);
+
+  // Starting a block must emit saveSessionState with phase=focus and intent
+  getEl("intent-input").value = "Design review";
+  getEl("btn-start").click();
+  const savedFocus = posted.filter((m) => m.type === "saveSessionState").pop();
+  assert.ok(savedFocus);
+  assert.equal(savedFocus.state.phase, "focus");
+  assert.equal(savedFocus.state.intent, "Design review");
+
+  // Simulate fresh boot after app update: restoreSession restores active block and advances timer
+  const elements2 = new Map();
+  const getEl2 = (id) => {
+    if (!elements2.has(id)) elements2.set(id, createFakeElement(id));
+    return elements2.get(id);
+  };
+  const pillSprite2 = createFakeElement("pill-bunny-sprite");
+  let createdCount2 = 0;
+  const ctx2 = vm.createContext({
+    window: { webkit: { messageHandlers: { guardian: { postMessage() {} } } } },
+    document: {
+      activeElement: null,
+      documentElement: { lang: "en" },
+      body: createFakeElement("body"),
+      createElement() { return createdCount2++ === 0 ? pillSprite2 : createFakeElement(); },
+      getElementById: getEl2,
+      querySelectorAll() { return []; }
+    },
+    Date: DateShim,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    Math, parseInt, Number, Boolean, String, Array, Object
+  });
+  ctx2.window = ctx2;
+  ctx2.window.webkit = { messageHandlers: { guardian: { postMessage() {} } } };
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx2);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx2);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx2);
+
+  fakeNow += 120 * 1000; // 2 min passed across update/restart
+  ctx2.BreakGuardianHost.restoreSession({
+    ...savedFocus.state,
+    savedAtMs: fakeNow - 2000
+  });
+  assert.equal(pillSprite2.getAttribute("data-mood"), "focus");
+  assert.equal(getEl2("intent-input").value, "Design review");
+  assert.equal(getEl2("pill-text").textContent, "48:00");
+
+  // Stale session (> 6h) must be ignored
+  ctx2.BreakGuardianHost.restoreSession({
+    phase: "pause",
+    pauseStartMs: fakeNow - 8 * 3600 * 1000,
+    savedAtMs: fakeNow - 7 * 3600 * 1000
+  });
+  assert.equal(pillSprite2.getAttribute("data-mood"), "focus");
+});
+
+test("MacBook notched screen wraps around 179x32 notch with compact wings and restores cleanly on external display", () => {
+  const posted = [];
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, createFakeElement(id));
+    return elements.get(id);
+  };
+  const pillSprite = createFakeElement("pill-bunny-sprite");
+  let createdCount = 0;
+
+  const ctx = vm.createContext({
+    window: { webkit: { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } } },
+    document: {
+      activeElement: null,
+      documentElement: { lang: "en" },
+      body: createFakeElement("body"),
+      createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
+      getElementById: getEl,
+      querySelectorAll() { return []; }
+    },
+    Date,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    Math, parseInt, Number, Boolean, String, Array, Object
+  });
+  ctx.window = ctx;
+  ctx.window.webkit = { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } };
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx);
+
+  // Switch onto notched MacBook Built-in Retina Display (179x32)
+  posted.length = 0;
+  ctx.BreakGuardianHost.applyHostState({ hasNotch: true, notchWidth: 179, notchHeight: 32 });
+  assert.equal(getEl("nook-wrapper").classList.contains("has-notch"), true);
+  assert.equal(getEl("nook-wrapper").style.getPropertyValue("--notch-width"), "179px");
+  assert.equal(getEl("nook-wrapper").style.getPropertyValue("--notch-height"), "32px");
+  const notchResize = posted.filter((m) => m.type === "resize").at(-1);
+  assert.ok(notchResize);
+  assert.equal(notchResize.expanded, false);
+  assert.equal(notchResize.anchorX, 26 + 32 + 179 * 0.5);
+  assert.equal(notchResize.width, 26 + 32 + 179 + 52 + 26);
+  assert.match(getEl("nook-liquid-path").getAttribute("d"), /^M 12,0 L /);
+
+  // Wall must stay 100% immobile across hover wake and water clicks
+  posted.length = 0;
+  ctx.BreakGuardianHost.setProximity(true);
+  getEl("pill-water-btn").click();
+  assert.equal(posted.some((m) => m.type === "resize"), false, "Notched wall must never resize/shift on hover or water drink");
+
+  // Expand on notched display -> centers at 180
+  ctx.BreakGuardianHost.openFromHost();
+  const expandedResize = posted.filter((m) => m.type === "resize").at(-1);
+  assert.equal(expandedResize.expanded, true);
+  assert.equal(expandedResize.width, 360);
+  assert.equal(expandedResize.anchorX, 180);
+
+  // Collapse and switch back to flat external display -> restores 256x40
+  ctx.BreakGuardianHost.collapse();
+  ctx.BreakGuardianHost.applyHostState({ hasNotch: false, notchWidth: 0, notchHeight: 0 });
+  assert.equal(getEl("nook-wrapper").classList.contains("has-notch"), false);
+  const flatResize = posted.filter((m) => m.type === "resize").at(-1);
+  assert.equal(flatResize.width, 256);
+  assert.equal(flatResize.height, 40);
+  assert.equal(flatResize.anchorX, undefined);
 });

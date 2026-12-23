@@ -65,6 +65,13 @@ body.browser-preview {
   height: 40px;
 }
 
+.nook-wrapper.is-collapsed-mode.has-notch {
+  width: auto;
+  height: var(--notch-wrapper-height, 40px);
+  justify-content: flex-start;
+  padding-left: 26px;
+}
+
 .nook-liquid-svg {
   position: absolute;
   top: 0;
@@ -73,6 +80,11 @@ body.browser-preview {
   height: 40px;
   pointer-events: none;
   z-index: 0;
+}
+
+.nook-wrapper.is-collapsed-mode.has-notch .nook-liquid-svg {
+  width: 100%;
+  height: 100%;
 }
 
 .nook-wrapper:not(.is-collapsed-mode) .nook-liquid-svg {
@@ -106,11 +118,33 @@ body.browser-preview {
   overflow: visible;
 }
 
+.nook-wrapper.has-notch .island-root.is-collapsed {
+  width: auto;
+  height: var(--notch-height, 32px);
+}
+
 .island-root.is-expanded {
   width: 332px;
   height: auto;
   background: var(--card-surface);
   border-radius: 0 0 25px 25px;
+}
+
+.nook-wrapper.has-notch .island-root.is-expanded::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(var(--notch-height, 32px) + 12px);
+  background: linear-gradient(
+    180deg,
+    #000000 0%,
+    #000000 calc(var(--notch-height, 32px) - 1px),
+    rgba(0, 0, 0, 0) 100%
+  );
+  pointer-events: none;
+  z-index: 1;
 }
 
 /* Dark Pastel Textured Meshes & Film Grain */
@@ -192,6 +226,53 @@ body.browser-preview {
 
 .island-root.is-expanded .pill-view {
   display: none;
+}
+
+.pill-notch-spacer {
+  display: none;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.nook-wrapper.has-notch .pill-view {
+  height: var(--notch-height, 32px);
+  padding: 0 5px;
+  gap: 3px;
+  justify-content: flex-start;
+  background: rgba(0, 0, 0, 0.004);
+}
+
+.nook-wrapper.has-notch .pill-avatar {
+  order: 1;
+  width: 24px;
+}
+
+.nook-wrapper.has-notch .water-pill-btn {
+  display: none;
+}
+
+.nook-wrapper.has-notch .pill-notch-spacer {
+  order: 2;
+  display: block;
+  width: var(--notch-width, 179px);
+  flex: 0 0 var(--notch-width, 179px);
+  height: 100%;
+  pointer-events: auto;
+}
+
+.nook-wrapper.has-notch .pill-status {
+  order: 3;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 44px;
+  gap: 4px;
+  padding-left: 1px;
+  justify-content: center;
+}
+
+.nook-wrapper.has-notch .pill-text {
+  font-size: 10.5px;
+  letter-spacing: -0.02em;
 }
 
 .pill-avatar {
@@ -279,6 +360,10 @@ body.browser-preview {
   padding: 12px 14px 11px;
   flex-direction: column;
   gap: 10px;
+}
+
+.nook-wrapper.has-notch .card-view {
+  padding-top: calc(var(--notch-height, 32px) + 8px);
 }
 
 .island-root.is-expanded .card-view {
@@ -976,10 +1061,53 @@ body.browser-preview {
   width: 100%;
   height: 100%;
   background-image: url("assets/bunny-sprites.png");
-  background-size: 300% 700%;
+  background-size: 300% 1000%;
   background-repeat: no-repeat;
   image-rendering: auto;
+  transform-origin: 50% 90%;
+  will-change: transform;
   pointer-events: none;
+}
+
+.bunny-sprite[data-mood="sleep"],
+.bunny-sprite[data-mood="pause"] {
+  animation: bunnyDeepBreathe 3.8s ease-in-out infinite;
+}
+
+.bunny-sprite[data-mood="tired"] {
+  animation: bunnyTiredBreathe 3.2s ease-in-out infinite;
+}
+
+.bunny-sprite[data-mood="focus"],
+.bunny-sprite[data-mood="overtime"],
+.bunny-sprite[data-mood="lunch"],
+.bunny-sprite[data-mood="listening"] {
+  animation: bunnySoftBreathe 4.2s ease-in-out infinite;
+}
+
+.bunny-sprite.is-startle {
+  animation: bunnyStartle 0.45s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+@keyframes bunnyDeepBreathe {
+  0%, 100% { transform: scaleY(1) scaleX(1); }
+  45%, 58% { transform: scaleY(1.045) scaleX(1.018); }
+}
+
+@keyframes bunnyTiredBreathe {
+  0%, 100% { transform: scaleY(1) scaleX(1); }
+  50% { transform: scaleY(1.035) scaleX(0.992); }
+}
+
+@keyframes bunnySoftBreathe {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(1.022); }
+}
+
+@keyframes bunnyStartle {
+  0% { transform: translateY(2px) scaleY(0.94); }
+  35% { transform: translateY(-4px) scaleY(1.05); }
+  100% { transform: translateY(0px) scaleY(1); }
 }
 
 @keyframes auraShift {
@@ -995,5 +1123,6 @@ button:focus-visible,
 
 @media (prefers-reduced-motion: reduce) {
   .aura-blob { animation: none; }
+  .bunny-sprite { animation: none !important; }
   * { transition-duration: 0.01ms !important; }
 }

@@ -5,7 +5,7 @@ import WebKit
 
 enum LocalWebViewGuard {
     static let allowedMoods: Set<String> = [
-        "sleep", "listening", "focus", "meeting", "stretch", "overtime",
+        "sleep", "listening", "focus", "tired", "meeting", "stretch", "overtime",
         "away", "pause", "pause_ready", "happy", "drink", "lunch"
     ]
     static let allowedFocusPhases: Set<String> = ["focus", "stretch", "overtime"]
@@ -105,7 +105,11 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     private var selectedScreenIndex: Int = 0
     private var currentWidth: CGFloat = 256
     private var currentHeight: CGFloat = 40
+    private var currentAnchorX: CGFloat?
     private var isExpanded: Bool = false
+    private var lastExpandedAt: Date = .distantPast
+
+    private static let topOverlayLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.popUpMenuWindow)) + 1)
 
     private var activeIntent: String = ""
     private var activeTargetMinutes: Int = 50
@@ -122,6 +126,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     private var idleWatchResetAt: Date = .distantPast
     private var lastMicInUse: Bool = false
     private var lunchPromptLoggedForDay: String = ""
+    private var pendingRestoredSession: [String: Any]?
 
     private var statusTimer: Timer?
     private var hoverWatchTimer: Timer?
@@ -130,6 +135,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     private var insidePillTicks: Int = 0
     private var lastWakeState: Bool = false
     private var requireExitAfterCollapse: Bool = false
+    private var expandRevealToken: Int = 0
     private var sleepStartedAt: Date?
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?
@@ -140,6 +146,23 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         self.bridge = bridge
         self.logger = logger ?? EventLogger(logPath: config.eventLogFile, jsonlPath: config.eventJsonlFile)
         self.setupPending = needsSetup
+        if let restored = bridge.loadSessionState() {
+            self.pendingRestoredSession = restored
+            let rPhase = restored["phase"] as? String ?? "sleep"
+            let allowedPhases: Set<String> = ["sleep", "focus", "stretch", "overtime", "pause", "interstitial", "away"]
+            if allowedPhases.contains(rPhase) {
+                self.activePhase = rPhase
+            }
+            if rPhase == "pause" {
+                self.activeIntent = String((restored["pauseIntent"] as? String ?? "").prefix(240))
+            } else {
+                self.activeIntent = String((restored["intent"] as? String ?? "").prefix(240))
+            }
+            if let targetSec = (restored["targetSeconds"] as? NSNumber)?.intValue, targetSec >= 60 {
+                self.activeTargetMinutes = max(1, Int(round(Double(targetSec) / 60.0)))
+            }
+            self.craftModeForBlock = restored["craftModeForBlock"] as? Bool ?? false
+        }
 
         let initialRect = NSRect(x: 0, y: 0, width: 256, height: 40)
         self.panel = IslandPanel(
@@ -164,7 +187,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 2)
+        panel.level = Self.topOverlayLevel
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.acceptsMouseMovedEvents = true
         panel.isMovableByWindowBackground = false
@@ -223,6 +246,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
 
     func show(expandOnFirstOpen: Bool = false) {
         expandOnNextLoad = expandOnFirstOpen
+        panel.level = isModalPickerOpen ? .floating : Self.topOverlayLevel
         panel.orderFrontRegardless()
         startBackgroundMonitor()
         startProximityWatch()
@@ -275,7 +299,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 self?.stopHoverWatch()
                 return
             }
-            if self.isModalPickerOpen {
+            if self.isModalPickerOpen || Date().timeIntervalSince(self.lastExpandedAt) < 0.35 {
                 self.outsideHoverTicks = 0
                 return
             }
@@ -307,27 +331,30 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 return
             }
 
-            let pillMidX = round(screen.frame.midX)
-            let pillHalfW: CGFloat = 108.0
-            let pillH: CGFloat = 28.0
-            let dx = loc.x - pillMidX
+            let notch = self.currentNotchMetrics()
+            let earMargin: CGFloat = notch.hasNotch ? 24.0 : 12.0
+            let pillLeft = self.panel.frame.minX + earMargin
+            let pillRight = self.panel.frame.maxX - earMargin
+            let pillH: CGFloat = notch.hasNotch ? max(28.0, notch.notchHeight) : 28.0
             let dy = screen.frame.maxY - loc.y
 
-            let edgeX = max(0.0, abs(dx) - pillHalfW)
+            let edgeX = max(0.0, max(pillLeft - loc.x, loc.x - pillRight))
             let edgeY = max(0.0, dy - pillH)
 
-            // Outer wake box (~2.5-3 cm around left, right & bottom) -> perks up bunny ears
-            let inWake = (edgeX <= 115.0 && edgeY <= 105.0 && dy >= -4.0)
+            // Outer wake box: perk ears when approaching from below or just beside the pill
+            // (avoid waking when hovering unrelated menu bar icons far along the top bar)
+            let sideWakeLimit: CGFloat = dy <= pillH ? 18.0 : 85.0
+            let inWake = (edgeX <= sideWakeLimit && edgeY <= 95.0 && dy >= -4.0)
             self.pushProximityIfChanged(wake: inWake)
 
-            // Inner pill box -> open after ~100ms dwell (requires cursor exit once after collapse)
-            let inInnerPill = (edgeX <= 2.0 && edgeY <= 2.0 && dy >= -2.0)
+            // Inner pill box -> open after ~150ms dwell strictly inside visible pill (requires exit after collapse)
+            let inInnerPill = (edgeX <= 0.0 && edgeY <= 1.0 && dy >= -2.0)
             if !inInnerPill {
                 self.requireExitAfterCollapse = false
                 self.insidePillTicks = 0
             } else if !self.requireExitAfterCollapse {
                 self.insidePillTicks += 1
-                if self.insidePillTicks >= 2 {
+                if self.insidePillTicks >= 3 {
                     self.insidePillTicks = 0
                     DispatchQueue.main.async {
                         self.webView.evaluateJavaScript("window.BreakGuardianHost && window.BreakGuardianHost.openFromHost();", completionHandler: nil)
@@ -446,6 +473,27 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         return screens[selectedScreenIndex % screens.count]
     }
 
+    private func currentNotchMetrics() -> (hasNotch: Bool, notchWidth: CGFloat, notchHeight: CGFloat, notchCenterOffsetX: CGFloat) {
+        guard let screen = currentScreen() else {
+            return (false, 0, 0, 0)
+        }
+        let topInset = screen.safeAreaInsets.top
+        guard topInset > 0 else {
+            return (false, 0, 0, 0)
+        }
+        let notchH = round(topInset)
+        var notchW: CGFloat = 180.0
+        var offsetX: CGFloat = 0.0
+        if let leftArea = screen.auxiliaryTopLeftArea,
+           let rightArea = screen.auxiliaryTopRightArea,
+           rightArea.minX > leftArea.maxX {
+            notchW = max(120.0, round(rightArea.minX - leftArea.maxX))
+            let notchMidX = (leftArea.maxX + rightArea.minX) * 0.5
+            offsetX = round(notchMidX - screen.frame.midX)
+        }
+        return (true, notchW, max(24.0, notchH), offsetX)
+    }
+
     private func screenLabel() -> String {
         let screens = NSScreen.screens
         let isFr = config.language == "fr"
@@ -459,10 +507,18 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         guard let screen = currentScreen() else { return }
         let w = currentWidth
         let h = currentHeight
+        let notch = currentNotchMetrics()
 
-        // Flush with very top of screen (inside the menu bar / notch bezel)
+        // Flush with very top of screen (wrapping hardware notch when present)
         let topAnchorY = screen.frame.maxY
-        let originX = round(screen.frame.midX - w / 2)
+        let targetCenterX = screen.frame.midX + notch.notchCenterOffsetX
+        let anchorX: CGFloat
+        if notch.hasNotch, let customAnchor = currentAnchorX, customAnchor > 0, customAnchor < w {
+            anchorX = customAnchor
+        } else {
+            anchorX = w * 0.5
+        }
+        let originX = round(targetCenterX - anchorX)
         let originY = round(topAnchorY - h)
         let targetFrame = NSRect(x: originX, y: originY, width: w, height: h)
 
@@ -475,6 +531,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         } else {
             panel.setFrame(targetFrame, display: true)
         }
+        panel.level = isModalPickerOpen ? .floating : Self.topOverlayLevel
         panel.orderFrontRegardless()
     }
 
@@ -486,6 +543,21 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if let restored = pendingRestoredSession {
+            pendingRestoredSession = nil
+            webView.callAsyncJavaScript(
+                "window.BreakGuardianHost && window.BreakGuardianHost.restoreSession(session);",
+                arguments: ["session": restored],
+                in: nil,
+                in: .page,
+                completionHandler: nil
+            )
+            if (restored["companionOut"] as? Bool) == true {
+                let rPhase = restored["phase"] as? String ?? "sleep"
+                let rMood = LocalWebViewGuard.allowedMoods.contains(rPhase) ? rPhase : "focus"
+                companion.show(onScreenIndex: selectedScreenIndex, mood: rMood, timerText: "…", language: config.language)
+            }
+        }
         pushHostState(triggerLunch: false)
         bridge.updateLiveStatus(
             phase: activePhase,
@@ -608,6 +680,9 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 "screenCount": NSScreen.screens.count,
                 "screenIndex": (self.selectedScreenIndex % max(1, NSScreen.screens.count)) + 1,
                 "screenLabel": self.screenLabel(),
+                "hasNotch": self.currentNotchMetrics().hasNotch,
+                "notchWidth": self.currentNotchMetrics().notchWidth,
+                "notchHeight": self.currentNotchMetrics().notchHeight,
                 "updateStatus": self.updater.status.toPayload(),
                 "lunchAvailable": self.bridge.isLunchAvailableNow(),
                 "lunchDoneToday": self.bridge.isLunchDoneToday(),
@@ -637,14 +712,23 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             guard rawW.isFinite, rawH.isFinite else { return }
             let w = min(800, max(100, rawW))
             let h = min(900, max(24, rawH))
+            let rawAnchor = body["anchorX"] as? CGFloat
+            let anchorX = (rawAnchor != nil && rawAnchor!.isFinite) ? min(w, max(0, rawAnchor!)) : nil
             let expanded = body["expanded"] as? Bool ?? false
-            let unchanged = abs(currentWidth - w) < 0.5 && abs(currentHeight - h) < 0.5 && isExpanded == expanded
+            let sameAnchor = (currentAnchorX == nil && anchorX == nil)
+                || (currentAnchorX != nil && anchorX != nil && abs(currentAnchorX! - anchorX!) < 0.5)
+            let unchanged = abs(currentWidth - w) < 0.5 && abs(currentHeight - h) < 0.5 && isExpanded == expanded && sameAnchor
             if unchanged { return }
+            let wasExpanded = isExpanded
             currentWidth = w
             currentHeight = h
+            currentAnchorX = anchorX
             isExpanded = expanded
             panel.allowsKeyFocus = expanded
             if expanded {
+                if !wasExpanded {
+                    lastExpandedAt = Date()
+                }
                 lastWakeState = false
                 requireExitAfterCollapse = false
                 startHoverWatch()
@@ -654,7 +738,40 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 requireExitAfterCollapse = true
                 panel.resignKey()
             }
-            repositionPanel(animated: true)
+            if !wasExpanded && expanded {
+                expandRevealToken += 1
+                let revealToken = expandRevealToken
+                panel.alphaValue = 0.0
+                repositionPanel(animated: false)
+                let performReveal: () -> Void = { [weak self] in
+                    guard let self = self,
+                          self.isExpanded,
+                          self.expandRevealToken == revealToken,
+                          self.panel.alphaValue < 0.99 else { return }
+                    NSAnimationContext.runAnimationGroup { ctx in
+                        ctx.duration = 0.09
+                        ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                        self.panel.animator().alphaValue = 1.0
+                    }
+                }
+                webView.callAsyncJavaScript(
+                    "return await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))));",
+                    arguments: [:],
+                    in: nil,
+                    in: .page
+                ) { _ in
+                    DispatchQueue.main.async { performReveal() }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.075) {
+                    performReveal()
+                }
+            } else {
+                if wasExpanded && !expanded {
+                    expandRevealToken += 1
+                    panel.alphaValue = 1.0
+                }
+                repositionPanel(animated: false)
+            }
 
         case "drink":
             let updated = bridge.incrementWaterCount()
@@ -733,6 +850,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
 
         case "pickMusicApp":
             isModalPickerOpen = true
+            panel.level = .floating
             NSApp.activate(ignoringOtherApps: true)
             let openPanel = NSOpenPanel()
             openPanel.canChooseFiles = true
@@ -742,6 +860,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             openPanel.directoryURL = URL(fileURLWithPath: "/Applications")
             let response = openPanel.runModal()
             isModalPickerOpen = false
+            panel.level = Self.topOverlayLevel
             panel.makeKeyAndOrderFront(nil)
             if response == .OK, let appURL = openPanel.url,
                let bundleId = Bundle(url: appURL)?.bundleIdentifier,
@@ -759,6 +878,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
 
         case "pickLogsDir":
             isModalPickerOpen = true
+            panel.level = .floating
             NSApp.activate(ignoringOtherApps: true)
             let openPanel = NSOpenPanel()
             openPanel.canChooseFiles = false
@@ -772,6 +892,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             }
             let response = openPanel.runModal()
             isModalPickerOpen = false
+            panel.level = Self.topOverlayLevel
             panel.makeKeyAndOrderFront(nil)
             if response == .OK, let dirURL = openPanel.url, GuardianConfig.isSafeDestination(dirURL) {
                 webView.callAsyncJavaScript(
@@ -1069,6 +1190,39 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             } else {
                 companion.hide()
             }
+
+        case "saveSessionState":
+            guard let raw = body["state"] as? [String: Any] else { return }
+            let allowedPhases: Set<String> = ["sleep", "focus", "stretch", "overtime", "pause", "interstitial", "away", "lunch"]
+            let rawPhase = raw["phase"] as? String ?? "sleep"
+            let phase = allowedPhases.contains(rawPhase) ? rawPhase : "sleep"
+            let sanitized: [String: Any] = [
+                "phase": phase,
+                "intent": String((raw["intent"] as? String ?? "").prefix(240)),
+                "interstitialNote": String((raw["interstitialNote"] as? String ?? "").prefix(400)),
+                "interstitialPauseIntent": String((raw["interstitialPauseIntent"] as? String ?? "").prefix(240)),
+                "awayNote": String((raw["awayNote"] as? String ?? "").prefix(400)),
+                "blockStartMs": (raw["blockStartMs"] as? NSNumber)?.doubleValue ?? 0,
+                "targetSeconds": min(86400, max(0, (raw["targetSeconds"] as? NSNumber)?.intValue ?? 3000)),
+                "craftModeForBlock": raw["craftModeForBlock"] as? Bool ?? false,
+                "musicEnabled": raw["musicEnabled"] as? Bool ?? false,
+                "stretchSignaled": raw["stretchSignaled"] as? Bool ?? false,
+                "landingSignaled": raw["landingSignaled"] as? Bool ?? false,
+                "completedMinutes": min(1440, max(0, (raw["completedMinutes"] as? NSNumber)?.intValue ?? 0)),
+                "completedSeconds": min(86400, max(0, (raw["completedSeconds"] as? NSNumber)?.intValue ?? 0)),
+                "pendingLunchFromFocus": raw["pendingLunchFromFocus"] as? Bool ?? false,
+                "focusSecondsSinceBreak": min(86400, max(0, (raw["focusSecondsSinceBreak"] as? NSNumber)?.intValue ?? 0)),
+                "sleepEnteredAtMs": (raw["sleepEnteredAtMs"] as? NSNumber)?.doubleValue ?? 0,
+                "pauseStartMs": (raw["pauseStartMs"] as? NSNumber)?.doubleValue ?? 0,
+                "pauseIntent": String((raw["pauseIntent"] as? String ?? "").prefix(240)),
+                "pauseMilestoneNotified": raw["pauseMilestoneNotified"] as? Bool ?? false,
+                "awayWorkedMinutes": min(1440, max(0, (raw["awayWorkedMinutes"] as? NSNumber)?.intValue ?? 0)),
+                "awayDurationMinutes": min(1440, max(0, (raw["awayDurationMinutes"] as? NSNumber)?.intValue ?? 5)),
+                "awayFrozenElapsed": min(86400, max(0, (raw["awayFrozenElapsed"] as? NSNumber)?.intValue ?? 0)),
+                "companionOut": raw["companionOut"] as? Bool ?? false,
+                "lunchDoneToday": raw["lunchDoneToday"] as? Bool ?? false
+            ]
+            bridge.saveSessionState(sanitized)
 
         case "companionSync":
             let rawMood = body["mood"] as? String ?? "focus"

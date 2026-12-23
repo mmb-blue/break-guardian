@@ -500,7 +500,67 @@ final class QARunner: NSObject, WKNavigationDelegate {
         _ = eval("document.getElementById('btn-quit-app').click();")
         assert(waitUntil(0.5) { self.recorder.count(of: "quitApp") == 1 }, "Clicking Quit button in Settings must emit quitApp")
 
-        print("✅ ALL WKWEBVIEW + NATIVE QA TESTS PASSED (7/7 suites, 0 regressions)")
+        // Test 8: MacBook notched screen (179x32) wraps bunny on left & compact status+water on right, and offsets expanded card below notch
+        loaded = false
+        window.setFrame(NSRect(x: 0, y: 0, width: 256, height: 40), display: true)
+        webView.frame = NSRect(x: 0, y: 0, width: 256, height: 40)
+        webView.loadFileURL(uiDir.appendingPathComponent("index.html"), allowingReadAccessTo: uiDir)
+        assert(waitUntil(5.0) { self.loaded }, "index.html reload for notch QA failed")
+        recorder.clear()
+        _ = eval("window.BreakGuardianHost.applyHostState({ language: 'fr', hasNotch: true, notchWidth: 179, notchHeight: 32, screenCount: 1 });")
+        assert(waitUntil(0.5) { (self.recorder.last(of: "resize")?["anchorX"] as? NSNumber) != nil }, "Notched screen must emit anchorX")
+        if let r = recorder.last(of: "resize"),
+           let w = (r["width"] as? NSNumber)?.doubleValue,
+           let h = (r["height"] as? NSNumber)?.doubleValue,
+           let anchorX = (r["anchorX"] as? NSNumber)?.doubleValue {
+            window.setFrame(NSRect(x: 0, y: 0, width: w, height: h), display: true)
+            webView.frame = NSRect(x: 0, y: 0, width: w, height: h)
+            _ = waitUntil(0.15) { false }
+            let notchLeft = anchorX - 179.0 / 2.0
+            let notchRight = anchorX + 179.0 / 2.0
+            let avatarRight = eval("document.getElementById('pill-avatar').getBoundingClientRect().right") as? Double ?? 999
+            let waterHidden = eval("getComputedStyle(document.getElementById('pill-water-btn')).display === 'none'") as? Bool ?? false
+            let spacerLeft = eval("document.getElementById('pill-notch-spacer').getBoundingClientRect().left") as? Double ?? -1
+            let spacerRight = eval("document.getElementById('pill-notch-spacer').getBoundingClientRect().right") as? Double ?? -1
+            let statusLeft = eval("document.getElementById('pill-status').getBoundingClientRect().left") as? Double ?? -1
+            let statusRight = eval("document.getElementById('pill-status').getBoundingClientRect().right") as? Double ?? 999
+            assert(avatarRight <= notchLeft + 1.0, "Bunny (right=\(avatarRight)) must sit completely left of notch (\(notchLeft))")
+            assert(waterHidden, "Collapsed water pill must be hidden on notched display (available on hover in card)")
+            assert(abs(spacerLeft - notchLeft) <= 1.5 && abs(spacerRight - notchRight) <= 1.5, "Notch spacer (\(spacerLeft)..\(spacerRight)) must align with physical notch (\(notchLeft)..\(notchRight))")
+            assert(statusLeft >= notchRight - 1.0, "Status/timer (left=\(statusLeft)) must sit completely right of notch (\(notchRight))")
+            assert(statusRight - notchRight <= 54.0, "Right wing must remain ultra-compact next to notch (used \(statusRight - notchRight)px)")
+            snapshot("qa_15_notched_pill.png")
+
+            // Hover wake ("Prêt ?") must NOT resize the fixed wall and must NOT truncate
+            recorder.clear()
+            _ = eval("window.BreakGuardianHost.setProximity(true);")
+            _ = waitUntil(0.15) { false }
+            assert(recorder.count(of: "resize") == 0, "Fixed notched wall must NOT move/resize on wake hover")
+            let wakeTruncated = eval("document.getElementById('pill-text').scrollWidth > document.getElementById('pill-text').clientWidth + 1") as? Bool ?? true
+            assert(!wakeTruncated, "Notched wake pill text ('Prêt ?') must NOT truncate with ellipsis")
+            _ = eval("window.BreakGuardianHost.setProximity(false);")
+        } else {
+            fail("Missing resize payload for notched pill")
+        }
+
+        // Expand on notched display and verify card header clears the 32px hardware notch cleanly
+        recorder.clear()
+        _ = eval("window.BreakGuardianHost.openFromHost();")
+        assert(waitUntil(0.5) { self.recorder.last(of: "resize")?["expanded"] as? Bool == true }, "Notched expanded resize missing")
+        if let r = recorder.last(of: "resize"),
+           let w = (r["width"] as? NSNumber)?.doubleValue,
+           let h = (r["height"] as? NSNumber)?.doubleValue {
+            window.setFrame(NSRect(x: 0, y: 0, width: w, height: h), display: true)
+            webView.frame = NSRect(x: 0, y: 0, width: w, height: h)
+            _ = waitUntil(0.15) { false }
+            let headerTop = eval("document.querySelector('.card-header').getBoundingClientRect().top") as? Double ?? 0
+            assert(headerTop >= 36.0, "Expanded card header (top=\(headerTop)) must clear 32px hardware notch")
+            let notchedOverflow = eval("document.getElementById('card-view').scrollWidth > document.getElementById('card-view').clientWidth") as? Bool ?? true
+            assert(!notchedOverflow, "Notched expanded #card-view must not horizontally overflow")
+            snapshot("qa_16_notched_expanded.png")
+        }
+
+        print("✅ ALL WKWEBVIEW + NATIVE QA TESTS PASSED (8/8 suites, 0 regressions)")
     }
 }
 

@@ -62,9 +62,9 @@ guard let spriteImg = NSImage(contentsOf: spriteURL),
     exit(1)
 }
 
-// Focus row (row 2 of 7, col 0 of 3 -> pixel y=384..576, x=0..192 in top-down space)
+// Focus row (row 2 of 10, col 0 of 3 -> pixel y=384..576, x=0..192 in top-down space)
 let cellW = cgSprite.width / 3
-let cellH = cgSprite.height / 7
+let cellH = cgSprite.height / 10
 let cropRect = CGRect(x: 0, y: cellH * 2, width: cellW, height: cellH)
 guard let cropped = cgSprite.cropping(to: cropRect) else {
     fputs("Failed to crop sprite cell\n", stderr)
