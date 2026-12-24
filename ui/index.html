@@ -77,13 +77,8 @@
           <div class="presets-row">
             <button class="preset-btn" data-mode="focus" data-minutes="25" type="button">25m <span class="preset-sub">Sprint</span></button>
             <button class="preset-btn is-selected" data-mode="focus" data-minutes="50" type="button">50m <span class="preset-sub">Deep</span></button>
-            <button class="preset-btn" data-mode="focus" data-minutes="custom" type="button">Custom <span class="preset-sub" data-i18n="presetCustomSub">Custom</span></button>
+            <button class="preset-btn preset-free" data-mode="free" data-minutes="0" type="button"><span data-i18n="presetFreeTitle">Free</span> <span class="preset-sub" data-i18n="presetCompanionSub">Buddy</span></button>
             <button class="preset-btn preset-pause" data-mode="pause" data-minutes="0" type="button"><span data-i18n="presetPauseTitle">Break</span> <span class="preset-sub" data-i18n="presetFreeSub">Free</span></button>
-          </div>
-
-          <div id="custom-minutes-row" class="custom-row is-hidden">
-            <label for="custom-minutes-input" data-i18n="durationLabel">Duration (min)</label>
-            <input id="custom-minutes-input" type="number" min="1" max="180" value="35" />
           </div>
 
           <input id="intent-input" class="text-input" type="text" placeholder="Block intent (optional)..." maxlength="80" />
@@ -118,7 +113,7 @@
             <div id="active-timer" class="active-timer">50:00</div>
             <div id="active-intent" class="active-intent">Deep Design · 50 min</div>
           </div>
-          <div class="progress-track">
+          <div id="active-progress-track" class="progress-track">
             <div id="progress-fill" class="progress-fill"></div>
           </div>
 
@@ -203,6 +198,7 @@
           </div>
           <input id="away-note" class="text-input" type="text" data-i18n-placeholder="awayNotePlaceholder" placeholder="What were you up to? (optional)" maxlength="120" />
           <button id="btn-away-save" class="primary-btn primary-pause-cta" type="button" data-i18n="awaySaveBtn">Save -> Break</button>
+          <button id="btn-away-craft" class="secondary-btn chain-next-btn" type="button" data-i18n="awayCraftBtn" data-i18n-title="awayCraftTitle" title="Count elapsed time since block start and enable Off-screen mode">I was off-screen</button>
           <div class="quick-controls">
             <button id="btn-away-resume" class="chip-btn" type="button" data-i18n="awayResumeBtn">Resume block</button>
             <button id="btn-away-cancel" class="chip-btn chip-muted" type="button" data-i18n="cancelBtn">Cancel</button>
@@ -216,6 +212,7 @@
             <button id="btn-lunch-later" class="secondary-btn" type="button" data-i18n="lunchLaterBtn">Later</button>
             <button id="btn-lunch-done" class="primary-btn primary-carrot" type="button" data-i18n="lunchDoneBtn">Taking lunch</button>
           </div>
+          <button id="btn-lunch-skip-today" class="chip-btn chip-muted lunch-skip-btn" type="button" data-i18n="lunchSkipTodayBtn">No lunch break today</button>
         </section>
 
         <!-- VIEW 7: SETTINGS & FIRST-LAUNCH WIZARD -->
@@ -261,7 +258,7 @@
           </div>
 
           <div id="settings-update-row" class="settings-update-row">
-            <span id="set-update-status" class="settings-hint">v2.6.4</span>
+            <span id="set-update-status" class="settings-hint">v2.7.0</span>
             <div class="settings-row-actions">
               <button id="btn-update-action" class="ghost-btn" type="button" data-i18n="updateCheckBtn">Check updates</button>
               <button id="btn-quit-app" class="ghost-btn ghost-danger" type="button" data-i18n="quitAppBtn" data-i18n-title="quitAppTitle" title="Quit Break Guardian">Quit</button>

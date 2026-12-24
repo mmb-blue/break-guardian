@@ -77,3 +77,49 @@ SWIFT
 swiftc -O "$ROOT_DIR/macos/Config.swift" "$ROOT_DIR/macos/AppUpdater.swift" "$UPD_SRC" -framework AppKit -framework CryptoKit -o "$UPD_BIN"
 "$UPD_BIN"
 rm -f "$UPD_BIN" "$UPD_SRC"
+
+echo "7/7 SystemBridge audio mute & video-safe alarm policy checks..."
+AUDIO_BIN="/tmp/bg_audio_qa"
+AUDIO_SRC="/tmp/bg_audio_qa.swift"
+cat > "$AUDIO_SRC" <<'SWIFT'
+import Foundation
+@main
+enum AudioPolicyQA {
+    static func main() {
+        let p1 = SystemBridge.parseVolumeSettingsOutput("25,false")
+        precondition(p1?.volume == 25 && p1?.muted == false)
+        let p2 = SystemBridge.parseVolumeSettingsOutput("0,true")
+        precondition(p2?.volume == 0 && p2?.muted == true)
+        precondition(SystemBridge.parseVolumeSettingsOutput("invalid") == nil)
+
+        // 1. Muted Mac (e.g. silent video playing) -> NEVER ring, NEVER unmute!
+        let muted = SystemBridge.alarmVolumeDecision(muted: true, currentVolume: 45, overrideRestoreVolume: nil, alarmVolume: 80, otherAudioRunning: false)
+        precondition(muted.shouldRing == false && muted.targetAlarmVolume == nil && muted.restoreVolume == nil)
+
+        // 2. Muted Mac even after stretch fade -> NEVER unmute!
+        let mutedAfterFade = SystemBridge.alarmVolumeDecision(muted: true, currentVolume: 0, overrideRestoreVolume: 30, alarmVolume: 80, otherAudioRunning: false)
+        precondition(mutedAfterFade.shouldRing == false && mutedAfterFade.targetAlarmVolume == nil)
+
+        // 3. Volume 0 with no prior stretch fade (silent video) -> NEVER raise volume to 80!
+        let zeroVol = SystemBridge.alarmVolumeDecision(muted: false, currentVolume: 0, overrideRestoreVolume: nil, alarmVolume: 80, otherAudioRunning: false)
+        precondition(zeroVol.shouldRing == false && zeroVol.targetAlarmVolume == nil)
+
+        // 4. Unmuted Mac with browser video playing -> ring at current level, NEVER boost to 80!
+        let videoPlaying = SystemBridge.alarmVolumeDecision(muted: false, currentVolume: 20, overrideRestoreVolume: nil, alarmVolume: 80, otherAudioRunning: true)
+        precondition(videoPlaying.shouldRing == true && videoPlaying.targetAlarmVolume == nil)
+
+        // 5. Stretch faded to 0 from 25 while browser video plays -> restore at most 25, NEVER 80!
+        let videoAfterFade = SystemBridge.alarmVolumeDecision(muted: false, currentVolume: 0, overrideRestoreVolume: 25, alarmVolume: 80, otherAudioRunning: true)
+        precondition(videoAfterFade.shouldRing == true && videoAfterFade.targetAlarmVolume == 25 && videoAfterFade.restoreVolume == 25)
+
+        // 6. Normal unmuted Mac, no other audio -> decoupled alarm at 80 then restore 25
+        let normal = SystemBridge.alarmVolumeDecision(muted: false, currentVolume: 0, overrideRestoreVolume: 25, alarmVolume: 80, otherAudioRunning: false)
+        precondition(normal.shouldRing == true && normal.targetAlarmVolume == 80 && normal.restoreVolume == 25)
+
+        print("✅ SystemBridge audio mute & video-safe alarm checks passed")
+    }
+}
+SWIFT
+swiftc -O "$ROOT_DIR/macos/Config.swift" "$ROOT_DIR/macos/EventLogger.swift" "$ROOT_DIR/macos/SystemBridge.swift" "$AUDIO_SRC" -framework AppKit -framework CoreAudio -framework CoreGraphics -o "$AUDIO_BIN"
+"$AUDIO_BIN"
+rm -f "$AUDIO_BIN" "$AUDIO_SRC"

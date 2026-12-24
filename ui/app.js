@@ -54,8 +54,6 @@
   const presetBtns = Array.from(document.querySelectorAll(".preset-btn"));
   const workModeRow = document.getElementById("work-mode-row");
   const offlineToggle = document.getElementById("offline-toggle");
-  const customMinutesRow = document.getElementById("custom-minutes-row");
-  const customMinutesInput = document.getElementById("custom-minutes-input");
   const intentInput = document.getElementById("intent-input");
   const musicToggle = document.getElementById("music-toggle");
   const musicToggleLabel = document.getElementById("music-toggle-label");
@@ -67,8 +65,10 @@
 
   const activeTimer = document.getElementById("active-timer");
   const activeIntent = document.getElementById("active-intent");
+  const activeProgressTrack = document.getElementById("active-progress-track");
   const progressFill = document.getElementById("progress-fill");
   const activeControls = document.getElementById("active-controls");
+  const btnCancelBlock = document.getElementById("btn-cancel-block");
   const stillThereBox = document.getElementById("still-there-box");
   const stillThereTimer = document.getElementById("still-there-timer");
   const stillThereCopy = document.getElementById("still-there-copy");
@@ -113,8 +113,8 @@
 
   const state = {
     language: "en",
-    phase: "sleep", // sleep | focus | stretch | overtime | interstitial | pause | away | lunch
-    idleChoiceMode: "focus", // focus | pause
+    phase: "sleep", // sleep | focus | free | stretch | overtime | interstitial | pause | away | lunch
+    idleChoiceMode: "focus", // focus | free | pause
     workMode: "screen", // screen | offline
     expanded: false,
     hovering: false,
@@ -123,9 +123,9 @@
     happyUntil: 0,
     lastLocalWaterAt: 0,
     lastLocalMusicAt: 0,
+    lastLocalLunchAt: 0,
 
     selectedMinutes: 50,
-    isCustomMode: false,
     musicEnabled: true,
     musicPlaying: false,
     musicAppBundleId: "",
@@ -144,8 +144,8 @@
     notchWidth: 0,
     notchHeight: 0,
     updateStatus: {
-      currentVersion: "2.6.4",
-      latestVersion: "2.6.4",
+      currentVersion: "2.7.0",
+      latestVersion: "2.7.0",
       updateAvailable: false,
       state: "idle",
       message: ""
@@ -184,6 +184,7 @@
     landingSignaled: false,
     completedMinutes: 0,
     completedSeconds: 0,
+    completedFromFree: false,
     pendingLunchFromFocus: false,
 
     awayWorkedMinutes: 0,
@@ -312,6 +313,23 @@
     return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   }
 
+  function formatElapsedTimer(sec) {
+    const abs = Math.max(0, Math.floor(sec));
+    if (abs < 3600) return formatMMSS(abs);
+    const h = Math.floor(abs / 3600);
+    const m = Math.floor((abs % 3600) / 60);
+    const s = abs % 60;
+    return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  }
+
+  function formatElapsedPill(sec) {
+    const abs = Math.max(0, Math.floor(sec));
+    if (abs < 3600) return formatMMSS(abs);
+    const h = Math.floor(abs / 3600);
+    const m = Math.floor((abs % 3600) / 60);
+    return `${h}h${String(m).padStart(2, "0")}`;
+  }
+
   function isLunchWindowNow() {
     const now = new Date();
     const mins = now.getHours() * 60 + now.getMinutes();
@@ -326,11 +344,15 @@
     if (now < state.drinkingUntil) return "drink";
     if (now < state.happyUntil) return "happy";
     if (!ignoreHover && state.hovering) return "listening";
-    if (state.inMeeting && ["focus", "stretch", "overtime"].includes(state.phase)) return "meeting";
+    if (state.inMeeting && ["focus", "free", "stretch", "overtime"].includes(state.phase)) return "meeting";
     if (state.phase === "sleep") return "sleep";
     if (state.phase === "interstitial") return state.pendingLunchFromFocus ? "lunch" : "happy";
     if (state.phase === "pause") {
       return state.pauseElapsedSeconds >= 180 ? "pause_ready" : "pause";
+    }
+    if (state.phase === "free") {
+      const isTired = (state.focusSecondsSinceBreak + state.elapsedSeconds) >= TIRED_THRESHOLD_SECONDS;
+      return isTired ? "free_tired" : "free";
     }
     if (state.phase === "focus" || state.phase === "overtime") {
       const isTired = (state.focusSecondsSinceBreak + state.elapsedSeconds) >= TIRED_THRESHOLD_SECONDS;
@@ -423,6 +445,10 @@
       intentInput.placeholder = tr("pauseIntentPlaceholder");
       musicToggleLabel.textContent = tr("cutMusic");
       btnStart.textContent = tr("startPauseBtn");
+    } else if (state.idleChoiceMode === "free") {
+      intentInput.placeholder = tr("freeIntentPlaceholder");
+      musicToggleLabel.textContent = tr("musicWithBlock");
+      btnStart.textContent = tr("startFreeBtn");
     } else {
       intentInput.placeholder = tr("focusIntentPlaceholder");
       musicToggleLabel.textContent = tr("musicWithBlock");
@@ -441,15 +467,14 @@
     state.idleChoiceMode = "focus";
     state.workMode = "screen";
     presetBtns.forEach((b) => {
-      b.classList.toggle("is-selected", b.getAttribute("data-minutes") === "50");
+      b.classList.toggle("is-selected", b.getAttribute("data-mode") === "focus" && b.getAttribute("data-minutes") === "50");
     });
     if (offlineToggle) offlineToggle.checked = false;
     if (workModeRow) workModeRow.classList.remove("is-hidden");
     state.selectedMinutes = 50;
-    state.isCustomMode = false;
-    customMinutesRow.classList.add("is-hidden");
     musicToggle.checked = state.musicEnabled;
     btnStart.classList.remove("primary-pause-cta");
+    btnStart.classList.remove("primary-free-cta");
     applyIdleModeCopy();
   }
 
@@ -461,7 +486,7 @@
     cardView.setAttribute("aria-hidden", String(!state.expanded));
 
     let visualState = state.phase;
-    if (state.inMeeting && ["focus", "stretch", "overtime"].includes(state.phase)) {
+    if (state.inMeeting && ["focus", "free", "stretch", "overtime"].includes(state.phase)) {
       visualState = "meeting";
     } else if (state.phase === "pause" && state.pauseElapsedSeconds >= 180) {
       visualState = "pause_ready";
@@ -519,6 +544,13 @@
       } else {
         pillText.textContent = tr("pillPause", { mmss: formatMMSS(state.pauseElapsedSeconds), suffix });
       }
+    } else if (state.phase === "free") {
+      const elapsedPill = formatElapsedPill(state.elapsedSeconds);
+      if (state.hasNotch) {
+        pillText.textContent = elapsedPill;
+      } else {
+        pillText.textContent = state.inMeeting ? `${tr("pillMicPrefix")}${elapsedPill}` : elapsedPill;
+      }
     } else if (state.phase === "overtime") {
       const overMin = Math.max(1, Math.floor((state.elapsedSeconds - state.targetSeconds) / 60));
       if (state.hasNotch) {
@@ -544,7 +576,7 @@
     }
 
     // Expanded panels
-    const inActiveBlock = !state.settingsOpen && ["focus", "stretch", "overtime"].includes(state.phase);
+    const inActiveBlock = !state.settingsOpen && ["focus", "free", "stretch", "overtime"].includes(state.phase);
     panelIdle.classList.toggle("is-hidden", state.settingsOpen || state.phase !== "sleep");
     panelActive.classList.toggle("is-hidden", !inActiveBlock);
     activeControls.classList.toggle("is-hidden", !inActiveBlock || state.stillThereActive);
@@ -581,7 +613,7 @@
 
       settingsUpdateRow.classList.toggle("is-hidden", state.isSetupMode);
       const upd = state.updateStatus || {};
-      const curVer = upd.currentVersion || "2.6.4";
+      const curVer = upd.currentVersion || "2.7.0";
       const latVer = upd.latestVersion || curVer;
       if (upd.state === "installing") {
         setUpdateStatus.textContent = tr("updateAvailableText", { ver: latVer, cur: curVer });
@@ -617,13 +649,25 @@
     } else if (state.phase === "sleep") {
       applyIdleModeCopy();
       if (workModeRow) {
-        workModeRow.classList.toggle("is-hidden", state.idleChoiceMode === "pause");
+        workModeRow.classList.toggle("is-hidden", state.idleChoiceMode !== "focus");
       }
-      cardStateBadge.textContent = state.idleChoiceMode === "pause" ? tr("badgeSleepPause") : tr("badgeSleep");
-      cardSubtitle.textContent = tr("subSleep");
+      if (state.idleChoiceMode === "pause") {
+        cardStateBadge.textContent = tr("badgeSleepPause");
+        cardSubtitle.textContent = tr("subSleep");
+      } else if (state.idleChoiceMode === "free") {
+        cardStateBadge.textContent = tr("badgeSleepFree");
+        cardSubtitle.textContent = tr("subSleepFree");
+      } else {
+        cardStateBadge.textContent = tr("badgeSleep");
+        cardSubtitle.textContent = tr("subSleep");
+      }
     } else if (inActiveBlock && state.stillThereActive) {
       cardStateBadge.textContent = tr("badgeStillThere");
       cardSubtitle.textContent = tr("subStillThere", { sec: state.stillThereRemainingSeconds });
+    } else if (state.phase === "free") {
+      const isFreeTired = (state.focusSecondsSinceBreak + state.elapsedSeconds) >= TIRED_THRESHOLD_SECONDS;
+      cardStateBadge.textContent = state.inMeeting ? tr("badgeFreeMic") : tr("badgeFree");
+      cardSubtitle.textContent = isFreeTired ? tr("subFreeTired") : tr("subSleepFree");
     } else if (state.phase === "focus") {
       cardStateBadge.textContent = state.inMeeting
         ? tr("badgeFocusMic")
@@ -632,6 +676,13 @@
     } else if (state.phase === "stretch") {
       cardStateBadge.textContent = tr("badgeStretch");
       cardSubtitle.textContent = tr("subStretch");
+    } else if (state.phase === "free") {
+      const elapsedPill = formatElapsedPill(state.elapsedSeconds);
+      if (state.hasNotch) {
+        pillText.textContent = elapsedPill;
+      } else {
+        pillText.textContent = state.inMeeting ? `${tr("pillMicPrefix")}${elapsedPill}` : elapsedPill;
+      }
     } else if (state.phase === "overtime") {
       const overSec = Math.max(0, state.elapsedSeconds - state.targetSeconds);
       cardStateBadge.textContent = tr("badgeOvertime");
@@ -655,17 +706,32 @@
       cardSubtitle.textContent = tr("subLunch");
     }
 
-    // Active Focus timer
-    if (["focus", "stretch", "overtime"].includes(state.phase)) {
-      if (state.phase === "overtime") {
-        const overSec = Math.max(0, state.elapsedSeconds - state.targetSeconds);
-        activeTimer.textContent = `+${formatMMSS(overSec)}`;
+    // Active Focus / Free timer
+    if (["focus", "free", "stretch", "overtime"].includes(state.phase)) {
+      if (state.phase === "free") {
+        activeTimer.textContent = formatElapsedTimer(state.elapsedSeconds);
+        activeIntent.textContent = intentInput.value.trim() || tr("freeSessionFallback");
+        if (activeProgressTrack) activeProgressTrack.classList.add("is-hidden");
+        if (btnCancelBlock) {
+          btnCancelBlock.textContent = tr("pauseSleepBtn");
+          btnCancelBlock.setAttribute("title", tr("freeSleepTitle"));
+        }
       } else {
-        activeTimer.textContent = formatMMSS(Math.max(0, state.targetSeconds - state.elapsedSeconds));
+        if (activeProgressTrack) activeProgressTrack.classList.remove("is-hidden");
+        if (btnCancelBlock) {
+          btnCancelBlock.textContent = tr("cancelBtn");
+          btnCancelBlock.setAttribute("title", tr("cancelTitle"));
+        }
+        if (state.phase === "overtime") {
+          const overSec = Math.max(0, state.elapsedSeconds - state.targetSeconds);
+          activeTimer.textContent = `+${formatMMSS(overSec)}`;
+        } else {
+          activeTimer.textContent = formatMMSS(Math.max(0, state.targetSeconds - state.elapsedSeconds));
+        }
+        activeIntent.textContent = intentInput.value.trim() || tr("sessionFallback", { min: Math.round(state.targetSeconds / 60) });
+        const pct = Math.min(100, (state.elapsedSeconds / Math.max(1, state.targetSeconds)) * 100);
+        progressFill.style.width = `${pct}%`;
       }
-      activeIntent.textContent = intentInput.value.trim() || tr("sessionFallback", { min: Math.round(state.targetSeconds / 60) });
-      const pct = Math.min(100, (state.elapsedSeconds / Math.max(1, state.targetSeconds)) * 100);
-      progressFill.style.width = `${pct}%`;
       btnMusicToggleLive.textContent = state.musicPlaying ? tr("musicQuickLabel") : tr("musicPlayLabel");
 
       if (state.stillThereActive) {
@@ -706,6 +772,7 @@
       landingSignaled: Boolean(state.landingSignaled),
       completedMinutes: state.completedMinutes,
       completedSeconds: state.completedSeconds,
+      completedFromFree: Boolean(state.completedFromFree),
       pendingLunchFromFocus: Boolean(state.pendingLunchFromFocus),
       focusSecondsSinceBreak: state.focusSecondsSinceBreak,
       sleepEnteredAtMs: state.sleepEnteredAtMs,
@@ -759,11 +826,9 @@
     }
     state.sleepEnteredAtMs = 0;
 
-    const rawCustom = parseInt(customMinutesInput.value, 10);
-    const mins = state.isCustomMode
-      ? (Number.isFinite(rawCustom) ? Math.max(1, Math.min(180, rawCustom)) : 35)
-      : state.selectedMinutes;
-    if (state.isCustomMode) customMinutesInput.value = String(mins);
+    const mins = Number.isFinite(state.selectedMinutes) && state.selectedMinutes > 0
+      ? Math.max(1, Math.min(180, state.selectedMinutes))
+      : 50;
 
     state.targetSeconds = mins * 60;
     state.elapsedSeconds = 0;
@@ -771,6 +836,7 @@
     state.stretchSignaled = false;
     state.landingSignaled = false;
     state.pendingLunchFromFocus = false;
+    state.completedFromFree = false;
     state.pinnedByRecovery = false;
     clearStillThereState();
     state.craftModeForBlock = state.workMode === "offline";
@@ -790,6 +856,40 @@
       intent,
       musicEnabled: useMusic,
       craftMode: state.craftModeForBlock
+    });
+    render();
+  }
+
+  function startFreeSession() {
+    if (state.sleepEnteredAtMs > 0 && (Date.now() - state.sleepEnteredAtMs) >= REST_RESET_SECONDS * 1000) {
+      state.focusSecondsSinceBreak = 0;
+    }
+    state.sleepEnteredAtMs = 0;
+
+    state.targetSeconds = 0;
+    state.elapsedSeconds = 0;
+    state.blockStartMs = Date.now();
+    state.stretchSignaled = false;
+    state.landingSignaled = false;
+    state.pendingLunchFromFocus = false;
+    state.completedFromFree = false;
+    state.pinnedByRecovery = false;
+    clearStillThereState();
+    state.craftModeForBlock = true;
+    state.happyUntil = 0;
+    state.phase = "free";
+    state.expanded = false;
+
+    const intent = intentInput.value.trim();
+    const useMusic = Boolean(state.hasMusicApp && state.musicEnabled);
+    if (useMusic) {
+      state.musicPlaying = true;
+      state.lastLocalMusicAt = Date.now();
+    }
+    sendToHost({
+      type: "startFree",
+      intent,
+      musicEnabled: useMusic
     });
     render();
   }
@@ -823,16 +923,20 @@
   }
 
   function finishBlockToInterstitial(forLunch = false) {
-    if (!["focus", "stretch", "overtime"].includes(state.phase)) return;
+    if (!["focus", "free", "stretch", "overtime"].includes(state.phase)) return;
+    const wasFree = state.phase === "free";
     clearStillThereState();
     state.craftModeForBlock = false;
+    state.completedFromFree = wasFree;
     state.completedSeconds = Math.max(0, state.elapsedSeconds);
     state.completedMinutes = Math.max(1, Math.round(state.elapsedSeconds / 60));
-    const overMin = Math.max(0, Math.floor((state.elapsedSeconds - state.targetSeconds) / 60));
+    const overMin = wasFree ? 0 : Math.max(0, Math.floor((state.elapsedSeconds - state.targetSeconds) / 60));
     summaryDuration.textContent = overMin > 0
       ? tr("summaryOver", { total: state.completedMinutes, over: overMin })
       : tr("summarySimple", { total: state.completedMinutes });
-    summaryHint.textContent = forLunch ? tr("summaryHintLunch") : tr("summaryHintDone");
+    summaryHint.textContent = forLunch
+      ? tr("summaryHintLunch")
+      : (wasFree ? tr("summaryHintFree") : tr("summaryHintDone"));
 
     state.pendingLunchFromFocus = forLunch;
     state.pinnedByRecovery = true;
@@ -867,6 +971,7 @@
     }
     state.lunchDoneToday = true;
     state.lunchAvailable = false;
+    state.lastLocalLunchAt = Date.now();
     state.pendingLunchFromFocus = false;
     state.pinnedByRecovery = false;
     const hadMusic = state.musicEnabled || state.musicPlaying;
@@ -891,7 +996,7 @@
   }
 
   function handleEatClick() {
-    if (["focus", "stretch", "overtime"].includes(state.phase)) {
+    if (["focus", "free", "stretch", "overtime"].includes(state.phase)) {
       finishBlockToInterstitial(true);
       return;
     }
@@ -1052,7 +1157,7 @@
   cardBunnyBtn.addEventListener("click", () => {
     state.companionOut = !state.companionOut;
     const mood = currentBunnyMood({ ignoreHover: true });
-    const phase = (state.inMeeting && ["focus", "stretch", "overtime"].includes(state.phase))
+    const phase = (state.inMeeting && ["focus", "free", "stretch", "overtime"].includes(state.phase))
       ? "meeting"
       : state.phase;
     sendToHost({ type: "toggleCompanion", out: state.companionOut, mood, phase, timer: pillText.textContent });
@@ -1065,7 +1170,7 @@
   });
   cardWaterBtn.addEventListener("click", triggerDrink);
 
-  // Idle preset switching (Focus modes vs Direct Pause mode)
+  // Idle preset switching (Focus presets, Free/Companion mode, Direct Pause mode)
   presetBtns.forEach((btn) => {
     btn.addEventListener("click", () => {
       presetBtns.forEach((b) => b.classList.remove("is-selected"));
@@ -1075,31 +1180,30 @@
 
       if (mode === "pause") {
         state.idleChoiceMode = "pause";
-        state.isCustomMode = false;
-        customMinutesRow.classList.add("is-hidden");
         musicToggle.checked = false;
         btnStart.classList.add("primary-pause-cta");
+        btnStart.classList.remove("primary-free-cta");
+        applyIdleModeCopy();
+      } else if (mode === "free") {
+        state.idleChoiceMode = "free";
+        musicToggle.checked = state.musicEnabled;
+        btnStart.classList.remove("primary-pause-cta");
+        btnStart.classList.add("primary-free-cta");
         applyIdleModeCopy();
       } else {
         state.idleChoiceMode = "focus";
+        state.selectedMinutes = parseInt(val, 10) || 50;
         musicToggle.checked = state.musicEnabled;
         btnStart.classList.remove("primary-pause-cta");
+        btnStart.classList.remove("primary-free-cta");
         applyIdleModeCopy();
-        if (val === "custom") {
-          state.isCustomMode = true;
-          customMinutesRow.classList.remove("is-hidden");
-        } else {
-          state.isCustomMode = false;
-          state.selectedMinutes = parseInt(val, 10);
-          customMinutesRow.classList.add("is-hidden");
-        }
       }
       render();
     });
   });
 
   musicToggle.addEventListener("change", () => {
-    if (state.idleChoiceMode === "focus") {
+    if (state.idleChoiceMode === "focus" || state.idleChoiceMode === "free") {
       state.musicEnabled = musicToggle.checked;
       sendToHost({ type: "setMusicPref", enabled: state.musicEnabled });
     }
@@ -1121,6 +1225,8 @@
       const cutMusic = Boolean(state.hasMusicApp && musicToggle.checked);
       intentInput.value = "";
       startPauseSession({ pauseIntent: pIntent, cutMusic });
+    } else if (state.idleChoiceMode === "free") {
+      startFreeSession();
     } else {
       startFocusBlock();
     }
@@ -1137,7 +1243,10 @@
   btnPauseMusicToggle.addEventListener("click", toggleLiveMusic);
 
   document.getElementById("btn-cancel-block").addEventListener("click", () => {
-    if (!["focus", "stretch", "overtime"].includes(state.phase)) return;
+    if (!["focus", "free", "stretch", "overtime"].includes(state.phase)) return;
+    if (state.phase === "free") {
+      state.focusSecondsSinceBreak += Math.max(0, state.elapsedSeconds);
+    }
     clearStillThereState();
     state.craftModeForBlock = false;
     sendToHost({ type: "cancelBlock" });
@@ -1262,25 +1371,34 @@
   document.getElementById("btn-lunch-skip-log").addEventListener("click", () => completeLunchAndSleep(false));
 
   document.getElementById("btn-resume-focus").addEventListener("click", () => {
+    if (state.phase !== "pause") return;
+    const pauseMins = Math.max(0, Math.round(state.pauseElapsedSeconds / 60));
     if (state.pauseElapsedSeconds >= REST_RESET_SECONDS) {
       state.focusSecondsSinceBreak = 0;
     }
+    state.pauseStartMs = 0;
+    state.pauseElapsedSeconds = 0;
     state.phase = "sleep";
     state.sleepEnteredAtMs = 0;
     resetIdleToFocusMode();
     state.expanded = true;
+    sendToHost({ type: "endPause", minutes: pauseMins, next: "idle" });
     render();
   });
 
   document.getElementById("btn-pause-sleep").addEventListener("click", () => {
     if (state.phase !== "pause") return;
+    const pauseMins = Math.max(0, Math.round(state.pauseElapsedSeconds / 60));
     if (state.pauseElapsedSeconds >= REST_RESET_SECONDS) {
       state.focusSecondsSinceBreak = 0;
     }
+    state.pauseStartMs = 0;
+    state.pauseElapsedSeconds = 0;
     resetIdleToFocusMode();
     state.phase = "sleep";
     state.sleepEnteredAtMs = Date.now();
     state.expanded = false;
+    sendToHost({ type: "endPause", minutes: pauseMins, next: "sleep" });
     sendToHost({ type: "goToSleep" });
     render();
   });
@@ -1303,24 +1421,45 @@
     startPauseSession({ pauseIntent: "", cutMusic: state.musicEnabled || state.musicPlaying });
   });
 
-  document.getElementById("btn-away-resume").addEventListener("click", () => {
+  function resumeFromAway({ craftMode = false } = {}) {
     if (state.phase !== "away") return;
     state.pinnedByRecovery = false;
-    state.blockStartMs = Date.now() - state.awayFrozenElapsed * 1000;
-    state.elapsedSeconds = state.awayFrozenElapsed;
+    const nextElapsed = craftMode && state.blockStartMs > 0
+      ? Math.max(state.awayFrozenElapsed, Math.floor((Date.now() - state.blockStartMs) / 1000))
+      : state.awayFrozenElapsed;
+    state.blockStartMs = Date.now() - nextElapsed * 1000;
+    state.elapsedSeconds = nextElapsed;
     const rem = state.targetSeconds - state.elapsedSeconds;
     state.phase = rem <= 0 ? "overtime" : (rem <= state.preSignalMinutes * 60 ? "stretch" : "focus");
     state.stretchSignaled = state.phase === "stretch" || state.phase === "overtime";
     state.landingSignaled = state.phase === "overtime";
+    state.craftModeForBlock = Boolean(craftMode);
+    if (craftMode) {
+      const recoveredIntent = awayNote.value.trim();
+      if (recoveredIntent) intentInput.value = recoveredIntent;
+    }
+    awayNote.value = "";
     state.expanded = false;
     sendToHost({
       type: "resumeAfterAway",
       phase: state.phase,
       intent: intentInput.value.trim(),
-      minutes: Math.round(state.targetSeconds / 60)
+      minutes: Math.round(state.targetSeconds / 60),
+      craftMode: Boolean(craftMode)
     });
     render();
+  }
+
+  document.getElementById("btn-away-resume").addEventListener("click", () => {
+    resumeFromAway({ craftMode: false });
   });
+
+  const btnAwayCraft = document.getElementById("btn-away-craft");
+  if (btnAwayCraft) {
+    btnAwayCraft.addEventListener("click", () => {
+      resumeFromAway({ craftMode: true });
+    });
+  }
 
   document.getElementById("btn-away-cancel").addEventListener("click", () => {
     if (state.phase !== "away") return;
@@ -1350,9 +1489,20 @@
     render();
   });
 
-  customMinutesInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") btnStart.click();
-  });
+  const btnLunchSkipToday = document.getElementById("btn-lunch-skip-today");
+  if (btnLunchSkipToday) {
+    btnLunchSkipToday.addEventListener("click", () => {
+      state.lunchDoneToday = true;
+      state.lunchAvailable = false;
+      state.lastLocalLunchAt = Date.now();
+      resetIdleToFocusMode();
+      state.phase = "sleep";
+      state.expanded = true;
+      sendToHost({ type: "lunchDismiss" });
+      render();
+    });
+  }
+
   intentInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter") btnStart.click();
   });
@@ -1366,8 +1516,14 @@
     if (e.key === "Enter") document.getElementById("btn-away-save").click();
   });
 
-  // 1-second timer tick (Focus countdown OR Pause count-up)
+  // 1-second timer tick (Focus countdown, Free count-up, OR Pause count-up)
   setInterval(() => {
+    if (state.phase === "free") {
+      state.elapsedSeconds = Math.max(0, Math.floor((Date.now() - state.blockStartMs) / 1000));
+      render();
+      return;
+    }
+
     if (["focus", "stretch", "overtime"].includes(state.phase)) {
       state.elapsedSeconds = Math.floor((Date.now() - state.blockStartMs) / 1000);
       const remaining = state.targetSeconds - state.elapsedSeconds;
@@ -1426,7 +1582,7 @@
       if (typeof payload.waterCount === "number" && Date.now() - state.lastLocalWaterAt > 3000) {
         state.waterCount = payload.waterCount;
       }
-      if (typeof payload.musicEnabled === "boolean" && state.idleChoiceMode === "focus") {
+      if (typeof payload.musicEnabled === "boolean" && (state.idleChoiceMode === "focus" || state.idleChoiceMode === "free")) {
         state.musicEnabled = payload.musicEnabled;
         musicToggle.checked = payload.musicEnabled;
       }
@@ -1465,10 +1621,11 @@
       if (payload.updateStatus && typeof payload.updateStatus === "object") {
         state.updateStatus = { ...state.updateStatus, ...payload.updateStatus };
       }
-      if (typeof payload.lunchAvailable === "boolean") state.lunchAvailable = payload.lunchAvailable;
-      if (typeof payload.lunchDoneToday === "boolean") state.lunchDoneToday = payload.lunchDoneToday;
+      const lunchGraceExpired = Date.now() - state.lastLocalLunchAt > 2000;
+      if (lunchGraceExpired && typeof payload.lunchAvailable === "boolean") state.lunchAvailable = payload.lunchAvailable;
+      if (lunchGraceExpired && typeof payload.lunchDoneToday === "boolean") state.lunchDoneToday = payload.lunchDoneToday;
       if (typeof payload.craftModeForBlock === "boolean") state.craftModeForBlock = payload.craftModeForBlock;
-      if (payload.triggerLunch && state.phase === "sleep" && !state.settingsOpen && !isAnyInputFocused()) {
+      if (lunchGraceExpired && payload.triggerLunch && state.phase === "sleep" && !state.expanded && !state.settingsOpen && !isAnyInputFocused()) {
         state.phase = "lunch";
       }
       if (payload.needsSetup && !state.setupHandled && !state.settingsOpen) {
@@ -1500,7 +1657,7 @@
       const sleptMs = Math.max(0, Number(sleptSeconds) || 0) * 1000;
       if (sleptMs <= 0) return;
       const now = Date.now();
-      if (["focus", "stretch", "overtime"].includes(state.phase)) {
+      if (["focus", "free", "stretch", "overtime"].includes(state.phase)) {
         state.blockStartMs = Math.min(now, state.blockStartMs + sleptMs);
       } else if (state.phase === "pause") {
         state.pauseStartMs = Math.min(now, state.pauseStartMs + sleptMs);
@@ -1599,7 +1756,7 @@
       const savedAtMs = Number(snap.savedAtMs) || 0;
       if (savedAtMs > 0 && (Date.now() - savedAtMs) > 6 * 3600 * 1000) return;
 
-      const allowedPhases = new Set(["sleep", "focus", "stretch", "overtime", "pause", "interstitial", "away"]);
+      const allowedPhases = new Set(["sleep", "focus", "free", "stretch", "overtime", "pause", "interstitial", "away"]);
       const nextPhase = allowedPhases.has(snap.phase) ? snap.phase : "sleep";
 
       if (intentInput && typeof snap.intent === "string") intentInput.value = snap.intent;
@@ -1615,6 +1772,7 @@
       if (typeof snap.landingSignaled === "boolean") state.landingSignaled = snap.landingSignaled;
       if (typeof snap.completedMinutes === "number") state.completedMinutes = snap.completedMinutes;
       if (typeof snap.completedSeconds === "number") state.completedSeconds = snap.completedSeconds;
+      if (typeof snap.completedFromFree === "boolean") state.completedFromFree = snap.completedFromFree;
       if (typeof snap.pendingLunchFromFocus === "boolean") state.pendingLunchFromFocus = snap.pendingLunchFromFocus;
       if (typeof snap.focusSecondsSinceBreak === "number" && snap.focusSecondsSinceBreak >= 0) {
         state.focusSecondsSinceBreak = snap.focusSecondsSinceBreak;
@@ -1630,7 +1788,17 @@
       if (typeof snap.lunchDoneToday === "boolean" && snap.lunchDoneToday) state.lunchDoneToday = true;
 
       state.phase = nextPhase;
-      if (["focus", "stretch", "overtime"].includes(state.phase) && state.blockStartMs > 0) {
+      if (["focus", "free", "stretch", "overtime"].includes(state.phase) && !(state.blockStartMs > 0)) {
+        state.phase = "sleep";
+      } else if (state.phase === "pause" && !(state.pauseStartMs > 0)) {
+        state.phase = "sleep";
+      }
+
+      if (state.phase === "free" && state.blockStartMs > 0) {
+        state.elapsedSeconds = Math.max(0, Math.floor((Date.now() - state.blockStartMs) / 1000));
+        state.targetSeconds = 0;
+        state.craftModeForBlock = true;
+      } else if (["focus", "stretch", "overtime"].includes(state.phase) && state.blockStartMs > 0) {
         state.elapsedSeconds = Math.max(0, Math.floor((Date.now() - state.blockStartMs) / 1000));
         const rem = state.targetSeconds - state.elapsedSeconds;
         if (rem <= 0) {
@@ -1648,7 +1816,9 @@
       } else if (state.phase === "interstitial") {
         state.pinnedByRecovery = true;
         summaryDuration.textContent = tr("summarySimple", { total: state.completedMinutes || 1 });
-        summaryHint.textContent = state.pendingLunchFromFocus ? tr("summaryHintLunch") : tr("summaryHintDone");
+        summaryHint.textContent = state.pendingLunchFromFocus
+          ? tr("summaryHintLunch")
+          : (state.completedFromFree ? tr("summaryHintFree") : tr("summaryHintDone"));
         state.expanded = true;
       } else if (state.phase === "away") {
         state.pinnedByRecovery = true;

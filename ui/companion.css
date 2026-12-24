@@ -169,11 +169,13 @@ html, body {
 }
 
 .bunny-sprite[data-mood="tired"],
+.bunny-sprite[data-mood="free_tired"],
 .bunny-sprite[data-mood="overtime_tired"] {
   animation: bunnyTiredBreathe 3.2s ease-in-out infinite;
 }
 
 .bunny-sprite[data-mood="focus"],
+.bunny-sprite[data-mood="free"],
 .bunny-sprite[data-mood="overtime"],
 .bunny-sprite[data-mood="lunch"],
 .bunny-sprite[data-mood="listening"] {

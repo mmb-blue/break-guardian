@@ -31,7 +31,7 @@ Traditional Pomodoro apps fight hyperfocus with hard screen locks and jarring al
 | Stage | Preview | What happens |
 | :--- | :---: | :--- |
 | **Notch Wake & Burrow Pill** | ![Wake Pill](docs/assets/stages/01-wake-pill.png) ![Burrow Pill](docs/assets/stages/05-burrow-pill.png) | Ears perk up as the cursor approaches the notch; shows the burrow when the bunny is popped out. |
-| **Idle & Presets** | ![Idle Card](docs/assets/stages/02-idle-card.png) | `25m`, `50m`, `Custom (1–180m)`, or free `Pause`, plus optional block intent & music toggle. |
+| **Idle & Presets** | ![Idle Card](docs/assets/stages/02-idle-card.png) | `25m`, `50m`, `Free / Buddy` (open-ended companion mode, zero alarms), or free `Pause`, plus optional block intent & music toggle. |
 | **Focus & Landing** | ![Focus Card](docs/assets/stages/03-focus-card.png) | Live countdown, progress bar, quick music Play/Pause, screen switcher (`🖥️`), and `Finish → Pause`. |
 | **Pause & Burrow** | ![Pause Card](docs/assets/stages/04-pause-burrow-card.png) | Count-up break timer with soft 2-note chime (`Glass` + `Hero`) at `3 min` and detachable companion. |
 | **Away Recovery** | ![Away Card](docs/assets/stages/06-away-recovery.png) | Automatically freezes focus when idle (`>= 300s`), subtracting absence time on resume. |
