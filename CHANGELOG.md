@@ -1,5 +1,19 @@
 # Changelog
 
+## v2.7.0 — 2026-12-25 🎄
+
+> *Happy Holidays & Joyeuses fêtes to everyone reading this — hope your bunny keeps you cozy company without ever interrupting your flow!* 🐇✨
+
+### Added
+- **Free / Companion mode (`Libre · Compagnon`, replaces `Custom`):** Open-ended count-up session (`00:00` → `1h25` in the notch pill, `1:25:00` in the card) with zero target countdown, zero stretch fade, zero alarms, and idle auto-pause disabled by default. The bunny alternates naturally between calm sitting, ear grooming (`row 9`), and occasional joyful running bursts in place (`row 4`), switches to sleepy nodding (`free_tired`, `row 7`) after 90 min without a break, and supports either **Go to sleep** (`Passer en dodo`) without logging or **Finish** (`J'ai fini`) into the wrap-up interstitial to log and chain/pause/sleep.
+- **Post-hoc off-screen recovery (`J'étais hors ordi`):** Added an explicit *I was off-screen* button on the away recovery panel to keep full elapsed time since block start and enable Off-screen mode for the rest of the block.
+- **Lunch dismiss for the day (`Pas de pause déj aujourd'hui`):** Added a 1-click button on the lunch prompt to dismiss lunch reminders for the rest of the day and return straight to the open launch card without cutting music or logging a fake lunch break.
+
+### Fixed
+- **Never unmute macOS or blast silent videos on phase alarms:** `SystemBridge` now reads both `output volume` and `output muted` together (`readOutputAudioState`) and checks CoreAudio for non-music active outputs (`isOtherAudioOutputRunning`). If the Mac is muted or at volume `0` (not faded by Break Guardian), alarms stay silent and never unmute macOS; if another app (e.g. a browser video) is actively outputting audio, chimes never crank system volume to `alarm_volume`.
+- **Lunch prompt no longer hijacks open launch panels or runs past 14:00:** Both Swift (`IslandPanel`) and JS (`app.js`) now prevent `triggerLunch` from overwriting `panel-idle` while the card is expanded, and aligned `checkLunchPrompt()` cutoff to `14:00` (matching the `11:30–14:00` lunch window).
+- **Pause exit sync & duration logging (`END_PAUSE`):** Clicking *Back to focus* (`btn-resume-focus`) or *Go to sleep* (`btn-pause-sleep`) during a break now sends `endPause` with elapsed duration to Swift so `events.log` and `Statut-Live.md` stay accurately synchronized.
+
 ## v2.6.8 — 2026-12-23
 
 ### Improved & Fixed

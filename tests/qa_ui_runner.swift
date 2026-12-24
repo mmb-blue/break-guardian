@@ -262,7 +262,7 @@ final class QARunner: NSObject, WKNavigationDelegate {
         window.setFrame(NSRect(x: 0, y: 0, width: 256, height: 40), display: true)
         webView.frame = NSRect(x: 0, y: 0, width: 256, height: 40)
 
-        // Lunch prompt card
+        // Lunch prompt card (when collapsed, triggerLunch shows Déj ? and skip-today button exists)
         _ = eval("window.BreakGuardianHost.applyHostState({ lunchAvailable: true, lunchDoneToday: false, triggerLunch: true }); window.BreakGuardianHost.openFromHost();")
         _ = waitUntil(0.5) { self.recorder.last(of: "resize")?["expanded"] as? Bool == true }
         if let r = recorder.last(of: "resize"),
@@ -272,8 +272,38 @@ final class QARunner: NSObject, WKNavigationDelegate {
             webView.frame = NSRect(x: 0, y: 0, width: w, height: h)
         }
         _ = waitUntil(0.15) { false }
+        let lunchSkipVisible = eval("!document.getElementById('btn-lunch-skip-today').classList.contains('is-hidden')") as? Bool ?? false
+        assert(lunchSkipVisible, "Lunch prompt must expose #btn-lunch-skip-today")
         snapshot("qa_12_lunch_card.png")
         _ = eval("document.getElementById('btn-lunch-later').click();")
+        _ = waitUntil(0.4) { self.recorder.last(of: "resize")?["expanded"] as? Bool == false }
+        window.setFrame(NSRect(x: 0, y: 0, width: 256, height: 40), display: true)
+        webView.frame = NSRect(x: 0, y: 0, width: 256, height: 40)
+
+        // Free / Companion mode E2E: launch, verify open timer without progress bar, finish -> interstitial -> sleep
+        recorder.clear()
+        _ = eval("window.BreakGuardianHost.openFromHost();")
+        _ = waitUntil(0.4) { self.recorder.last(of: "resize")?["expanded"] as? Bool == true }
+        // Lunch trigger MUST NOT hijack expanded launch panel
+        _ = eval("window.BreakGuardianHost.applyHostState({ lunchAvailable: true, lunchDoneToday: false, triggerLunch: true });")
+        let stillOnIdle = eval("!document.getElementById('panel-idle').classList.contains('is-hidden')") as? Bool ?? false
+        assert(stillOnIdle, "triggerLunch must NOT hijack open panel-idle")
+        _ = eval("document.querySelector('[data-mode=\"free\"]').click();")
+        let freeWorkRowHidden = eval("document.getElementById('work-mode-row').classList.contains('is-hidden')") as? Bool ?? false
+        assert(freeWorkRowHidden, "Free companion mode must hide Off-screen toggle")
+        _ = eval("document.getElementById('btn-start').click();")
+        _ = waitUntil(0.4) { self.recorder.last(of: "resize")?["expanded"] as? Bool == false }
+        assert(recorder.count(of: "startFree") >= 1, "Starting Free mode must emit startFree")
+        _ = eval("window.BreakGuardianHost.openFromHost();")
+        _ = waitUntil(0.4) { self.recorder.last(of: "resize")?["expanded"] as? Bool == true }
+        let freeProgressHidden = eval("document.getElementById('active-progress-track').classList.contains('is-hidden')") as? Bool ?? false
+        let freeSleepBtnTxt = eval("document.getElementById('btn-cancel-block').textContent") as? String
+        assert(freeProgressHidden, "Free mode must hide progress bar")
+        assert(freeSleepBtnTxt == "Passer en dodo", "Free mode secondary button must say 'Passer en dodo', got \(freeSleepBtnTxt ?? "nil")")
+        _ = eval("document.getElementById('btn-finish').click();")
+        let freeInterHint = eval("document.getElementById('summary-hint').textContent") as? String
+        assert(freeInterHint == "Session libre", "Finishing Free mode must enter interstitial with 'Session libre', got \(freeInterHint ?? "nil")")
+        _ = eval("document.getElementById('btn-sleep-instead').click();")
         _ = waitUntil(0.4) { self.recorder.last(of: "resize")?["expanded"] as? Bool == false }
         window.setFrame(NSRect(x: 0, y: 0, width: 256, height: 40), display: true)
         webView.frame = NSRect(x: 0, y: 0, width: 256, height: 40)
@@ -318,8 +348,15 @@ final class QARunner: NSObject, WKNavigationDelegate {
         _ = eval("window.BreakGuardianHost.collapseIfNotTyping();")
         _ = waitUntil(0.15) { false }
         let awayPinned = eval("document.getElementById('island-root').classList.contains('is-expanded')") as? Bool ?? false
-        assert(awayPinned, "Away recovery panel must NOT auto-collapse on hover watch before user action")
+        let awayCraftBtnVisible = eval("!document.getElementById('btn-away-craft').classList.contains('is-hidden')") as? Bool ?? false
+        assert(awayPinned && awayCraftBtnVisible, "Away recovery panel must stay pinned open and expose btn-away-craft")
         snapshot("qa_9_away_card.png")
+        _ = eval("document.getElementById('btn-away-craft').click();")
+        _ = waitUntil(0.4) { self.recorder.last(of: "resize")?["expanded"] as? Bool == false }
+        let craftResume = recorder.last(of: "resumeAfterAway")
+        assert((craftResume?["craftMode"] as? Bool) == true, "Clicking btn-away-craft must emit resumeAfterAway with craftMode=true")
+        _ = eval("window.BreakGuardianHost.enterAwayRecovery(300);")
+        _ = waitUntil(0.4) { self.recorder.last(of: "resize")?["expanded"] as? Bool == true }
         _ = eval("document.getElementById('btn-away-cancel').click();")
         _ = waitUntil(0.4) { self.recorder.last(of: "resize")?["expanded"] as? Bool == false }
 

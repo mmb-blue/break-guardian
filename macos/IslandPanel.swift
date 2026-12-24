@@ -5,12 +5,12 @@ import WebKit
 
 enum LocalWebViewGuard {
     static let allowedMoods: Set<String> = [
-        "sleep", "listening", "focus", "tired", "meeting", "stretch", "overtime", "overtime_tired",
+        "sleep", "listening", "focus", "tired", "free", "free_tired", "meeting", "stretch", "overtime", "overtime_tired",
         "away", "pause", "pause_ready", "happy", "drink", "lunch"
     ]
     static let allowedFocusPhases: Set<String> = ["focus", "stretch", "overtime"]
     static let allowedCompanionPhases: Set<String> = [
-        "sleep", "focus", "stretch", "overtime", "pause", "pause_ready",
+        "sleep", "focus", "free", "stretch", "overtime", "pause", "pause_ready",
         "interstitial", "away", "lunch", "meeting"
     ]
 
@@ -158,7 +158,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         if let restored = bridge.loadSessionState() {
             self.pendingRestoredSession = restored
             let rPhase = restored["phase"] as? String ?? "sleep"
-            let allowedPhases: Set<String> = ["sleep", "focus", "stretch", "overtime", "pause", "interstitial", "away"]
+            let allowedPhases: Set<String> = ["sleep", "focus", "free", "stretch", "overtime", "pause", "interstitial", "away"]
             if allowedPhases.contains(rPhase) {
                 self.activePhase = rPhase
             }
@@ -653,12 +653,13 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             }
 
             let lunch = self.bridge.checkLunchPrompt()
+            let canTriggerLunch = lunch && !self.isExpanded
             let today = SystemBridge.todayString()
-            if lunch && self.activePhase == "sleep" && self.lunchPromptLoggedForDay != today {
+            if canTriggerLunch && self.activePhase == "sleep" && self.lunchPromptLoggedForDay != today {
                 self.lunchPromptLoggedForDay = today
                 self.logger.log(source: .auto, event: "LUNCH_PROMPT", mode: "lunch", details: "trigger_after=\(self.config.lunchPromptHour):\(String(format: "%02d", self.config.lunchPromptMinute))")
             }
-            self.pushHostState(triggerLunch: lunch)
+            self.pushHostState(triggerLunch: canTriggerLunch)
         }
     }
 
@@ -974,6 +975,40 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         case "openMusicApp":
             bridge.openMusicApp(activate: true)
 
+        case "startFree":
+            let intent = String((body["intent"] as? String ?? "").prefix(240))
+            let music = body["musicEnabled"] as? Bool ?? false
+            activeTargetMinutes = 0
+            activeIntent = intent
+            activePhase = "free"
+            awayTriggeredForBlock = false
+            resetIdleTracking(clearCraftMode: true)
+            craftModeForBlock = true
+            let intentDesc = intent.trimmingCharacters(in: .whitespacesAndNewlines)
+            logger.log(
+                source: .user,
+                event: "START_FREE",
+                mode: "free",
+                details: "mode=companion | music=\(music ? "on" : "off")" + (intentDesc.isEmpty ? "" : " | intent=\"\(intentDesc)\"")
+            )
+            bridge.startMusicIfEnabled(music) { [weak self] appName in
+                DispatchQueue.main.async {
+                    self?.webView.callAsyncJavaScript(
+                        "window.BreakGuardianHost && window.BreakGuardianHost.showMusicWarmupHint(appName);",
+                        arguments: ["appName": appName],
+                        in: nil,
+                        in: .page,
+                        completionHandler: nil
+                    )
+                }
+            }
+            bridge.updateLiveStatus(
+                phase: "free",
+                intent: intent,
+                targetMinutes: 0,
+                drinksCount: bridge.currentWaterCount()
+            )
+
         case "startBlock":
             let mins = min(1440, max(1, body["minutes"] as? Int ?? 50))
             let intent = String((body["intent"] as? String ?? "").prefix(240))
@@ -1015,18 +1050,30 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             let phase = LocalWebViewGuard.allowedFocusPhases.contains(rawPhase) ? rawPhase : "focus"
             let intent = String((body["intent"] as? String ?? activeIntent).prefix(240))
             let mins = min(1440, max(1, body["minutes"] as? Int ?? activeTargetMinutes))
+            let craftMode = body["craftMode"] as? Bool ?? false
             activePhase = phase
             activeIntent = intent
             activeTargetMinutes = mins
             awayTriggeredForBlock = false
-            resetIdleTracking(clearCraftMode: true)
-            logger.log(source: .user, event: "AWAY_RESUME", mode: phase, details: "target=\(mins)m")
+            resetIdleTracking(clearCraftMode: !craftMode)
+            if craftMode {
+                craftModeForBlock = true
+            }
+            logger.log(
+                source: .user,
+                event: "AWAY_RESUME",
+                mode: phase,
+                details: craftMode ? "target=\(mins)m | craft=on | keep_elapsed=true" : "target=\(mins)m"
+            )
             bridge.updateLiveStatus(
                 phase: phase,
                 intent: intent,
                 targetMinutes: mins,
                 drinksCount: bridge.currentWaterCount()
             )
+            if craftMode {
+                pushHostState(triggerLunch: false)
+            }
 
         case "toggleMusic":
             let playing = body["playing"] as? Bool ?? false
@@ -1147,6 +1194,23 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 drinksCount: bridge.currentWaterCount()
             )
 
+        case "endPause":
+            let mins = min(1440, max(0, body["minutes"] as? Int ?? 0))
+            let nextTarget = (body["next"] as? String) == "sleep" ? "sleep" : "idle"
+            awayTriggeredForBlock = false
+            resetIdleTracking(clearCraftMode: true)
+            activePhase = "sleep"
+            activeIntent = ""
+            logger.log(source: .user, event: "END_PAUSE", mode: "sleep", details: "duration=\(mins)m | next=\(nextTarget)")
+            if nextTarget == "idle" {
+                bridge.updateLiveStatus(
+                    phase: "sleep",
+                    intent: "",
+                    targetMinutes: 0,
+                    drinksCount: bridge.currentWaterCount()
+                )
+            }
+
         case "pauseMilestone3m":
             logger.log(source: .auto, event: "PAUSE_3M_CHIME", mode: "pause", details: "mic_in_use=\(bridge.isMicrophoneInUse())")
             bridge.playGentlePauseChime()
@@ -1188,6 +1252,13 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             logger.log(source: .user, event: "LUNCH_SNOOZE", mode: "sleep", details: "snoozed=30m")
             bridge.snoozeLunch(minutes: 30)
 
+        case "lunchDismiss":
+            awayTriggeredForBlock = false
+            resetIdleTracking(clearCraftMode: true)
+            logger.log(source: .user, event: "LUNCH_DISMISSED", mode: "sleep", details: "skipped_today")
+            bridge.markLunchDone()
+            pushHostState(triggerLunch: false)
+
         case "toggleCompanion":
             let out = body["out"] as? Bool ?? false
             let rawMood = body["mood"] as? String ?? "focus"
@@ -1203,16 +1274,20 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
 
         case "saveSessionState":
             guard let raw = body["state"] as? [String: Any] else { return }
-            let allowedPhases: Set<String> = ["sleep", "focus", "stretch", "overtime", "pause", "interstitial", "away", "lunch"]
+            let allowedPhases: Set<String> = ["sleep", "focus", "free", "stretch", "overtime", "pause", "interstitial", "away", "lunch"]
             let rawPhase = raw["phase"] as? String ?? "sleep"
             let phase = allowedPhases.contains(rawPhase) ? rawPhase : "sleep"
+            func finiteTimestamp(_ raw: Any?) -> Double {
+                guard let v = (raw as? NSNumber)?.doubleValue, v.isFinite, v >= 0 else { return 0 }
+                return v
+            }
             let sanitized: [String: Any] = [
                 "phase": phase,
                 "intent": String((raw["intent"] as? String ?? "").prefix(240)),
                 "interstitialNote": String((raw["interstitialNote"] as? String ?? "").prefix(400)),
                 "interstitialPauseIntent": String((raw["interstitialPauseIntent"] as? String ?? "").prefix(240)),
                 "awayNote": String((raw["awayNote"] as? String ?? "").prefix(400)),
-                "blockStartMs": (raw["blockStartMs"] as? NSNumber)?.doubleValue ?? 0,
+                "blockStartMs": finiteTimestamp(raw["blockStartMs"]),
                 "targetSeconds": min(86400, max(0, (raw["targetSeconds"] as? NSNumber)?.intValue ?? 3000)),
                 "craftModeForBlock": raw["craftModeForBlock"] as? Bool ?? false,
                 "musicEnabled": raw["musicEnabled"] as? Bool ?? false,
@@ -1220,10 +1295,11 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 "landingSignaled": raw["landingSignaled"] as? Bool ?? false,
                 "completedMinutes": min(1440, max(0, (raw["completedMinutes"] as? NSNumber)?.intValue ?? 0)),
                 "completedSeconds": min(86400, max(0, (raw["completedSeconds"] as? NSNumber)?.intValue ?? 0)),
+                "completedFromFree": raw["completedFromFree"] as? Bool ?? false,
                 "pendingLunchFromFocus": raw["pendingLunchFromFocus"] as? Bool ?? false,
                 "focusSecondsSinceBreak": min(86400, max(0, (raw["focusSecondsSinceBreak"] as? NSNumber)?.intValue ?? 0)),
-                "sleepEnteredAtMs": (raw["sleepEnteredAtMs"] as? NSNumber)?.doubleValue ?? 0,
-                "pauseStartMs": (raw["pauseStartMs"] as? NSNumber)?.doubleValue ?? 0,
+                "sleepEnteredAtMs": finiteTimestamp(raw["sleepEnteredAtMs"]),
+                "pauseStartMs": finiteTimestamp(raw["pauseStartMs"]),
                 "pauseIntent": String((raw["pauseIntent"] as? String ?? "").prefix(240)),
                 "pauseMilestoneNotified": raw["pauseMilestoneNotified"] as? Bool ?? false,
                 "awayWorkedMinutes": min(1440, max(0, (raw["awayWorkedMinutes"] as? NSNumber)?.intValue ?? 0)),

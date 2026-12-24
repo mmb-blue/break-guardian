@@ -47,6 +47,20 @@
     return steps;
   }
 
+  function buildRunSteps() {
+    const bounds = randInt(2, 4);
+    const steps = [{ row: 4, col: 0, ms: 260 }];
+    for (let i = 0; i < bounds; i++) {
+      steps.push({ row: 4, col: 1, ms: 220 });
+      steps.push({ row: 4, col: 2, ms: 240 });
+      if (i < bounds - 1) {
+        steps.push({ row: 4, col: 0, ms: 200 });
+      }
+    }
+    steps.push({ row: 2, col: 2, ms: 540 });
+    return steps;
+  }
+
   function buildOvertimeSteps() {
     const taps = randInt(3, 5);
     const steps = [{ row: 8, col: 0, ms: 720 }];
@@ -93,6 +107,25 @@
       base: { row: 2, col: 0 },
       restMs: [15000, 44000],
       pickSteps: buildTiredSteps
+    },
+    free: {
+      base: { row: 2, col: 0 },
+      restMs: [10000, 42000],
+      pickSteps: () => {
+        const roll = Math.random();
+        if (roll < 0.36) return buildRunSteps();
+        return buildFocusNormalSteps();
+      }
+    },
+    free_tired: {
+      base: { row: 2, col: 0 },
+      restMs: [12000, 32000],
+      pickSteps: () => {
+        const roll = Math.random();
+        if (roll < 0.62) return buildTiredSteps();
+        if (roll < 0.82) return buildRunSteps();
+        return buildFocusNormalSteps();
+      }
     },
     stretch: {
       base: { row: 2, col: 0 },

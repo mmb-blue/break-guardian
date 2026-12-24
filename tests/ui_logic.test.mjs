@@ -390,7 +390,7 @@ test("lunch window (11:30-14:00), focus-to-lunch music cut + log, and 13:00 gent
   assert.equal(getEl("pill-text").textContent, "Zzz");
 });
 
-test("adversarial edge cases: NaN custom timer, stretch->landing, away resume, sleep shift, double-click & burrow", () => {
+test("adversarial edge cases: invalid preset fallback, stretch->landing, away resume, sleep shift, double-click & burrow", () => {
   const posted = [];
   const intervals = [];
   let fakeNow = 1_700_000_000_000;
@@ -400,9 +400,9 @@ test("adversarial edge cases: NaN custom timer, stretch->landing, away resume, s
     return elements.get(id);
   };
 
-  const presetCustom = createFakeElement("preset-custom");
-  presetCustom.setAttribute("data-mode", "focus");
-  presetCustom.setAttribute("data-minutes", "custom");
+  const presetBad = createFakeElement("preset-bad");
+  presetBad.setAttribute("data-mode", "focus");
+  presetBad.setAttribute("data-minutes", "abc");
 
   const presetPause = createFakeElement("preset-pause");
   presetPause.setAttribute("data-mode", "pause");
@@ -423,7 +423,7 @@ test("adversarial edge cases: NaN custom timer, stretch->landing, away resume, s
     createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
     getElementById: getEl,
     querySelectorAll(sel) {
-      if (sel === ".preset-btn") return [presetCustom, presetPause];
+      if (sel === ".preset-btn") return [presetBad, presetPause];
       return [];
     }
   };
@@ -449,32 +449,31 @@ test("adversarial edge cases: NaN custom timer, stretch->landing, away resume, s
 
   const tick1s = intervals.find((i) => i.ms === 1000).fn;
 
-  // 1. Invalid custom timer ("abc") must fallback safely (never NaN:NaN)
-  presetCustom.click();
-  getEl("custom-minutes-input").value = "abc";
+  // 1. Invalid preset duration ("abc") must fallback safely to 50m (never NaN:NaN)
+  presetBad.click();
   getEl("btn-start").click();
-  assert.equal(getEl("pill-text").textContent, "35:00");
-  assert.equal(posted.filter((m) => m.type === "startBlock").at(-1).minutes, 35);
+  assert.equal(getEl("pill-text").textContent, "50:00");
+  assert.equal(posted.filter((m) => m.type === "startBlock").at(-1).minutes, 50);
 
   // 2. Stretch (-5m) AND Landing (0:00) must BOTH fire, and Mac sleep must NOT inflate elapsed time
   fakeNow += 30 * 60_000; // 10m worked + 20m Mac sleep wall-clock
-  ctx.BreakGuardianHost.adjustForSystemSleep(1200); // 20m Mac sleep excluded -> 10m elapsed, 25m left
+  ctx.BreakGuardianHost.adjustForSystemSleep(1200); // 20m Mac sleep excluded -> 10m elapsed, 40m left
   tick1s();
-  assert.equal(getEl("pill-text").textContent, "25:00");
+  assert.equal(getEl("pill-text").textContent, "40:00");
 
-  fakeNow += 20 * 60_000; // 30m worked -> 5m left -> stretch
+  fakeNow += 35 * 60_000; // 45m worked -> 5m left -> stretch
   tick1s();
   assert.equal(posted.some((m) => m.type === "enterStretch"), true);
 
-  fakeNow += 5 * 60_000; // 35m worked -> 0m left -> enterLanding MUST still fire
+  fakeNow += 5 * 60_000; // 50m worked -> 0m left -> enterLanding MUST still fire
   tick1s();
   assert.equal(posted.some((m) => m.type === "enterLanding"), true);
 
   // 3. Away recovery must NOT credit idle time on resume, and double-click save must NOT duplicate logs
-  ctx.BreakGuardianHost.enterAwayRecovery(300); // 5m away out of 35m -> 30m worked
+  ctx.BreakGuardianHost.enterAwayRecovery(300); // 5m away out of 50m -> 45m worked
   getEl("btn-away-resume").click();
   tick1s();
-  assert.equal(getEl("pill-text").textContent, "05:00"); // 35 - 30 = 5m remaining
+  assert.equal(getEl("pill-text").textContent, "05:00"); // 50 - 45 = 5m remaining
 
   ctx.BreakGuardianHost.enterAwayRecovery(300);
   posted.length = 0;
@@ -482,8 +481,9 @@ test("adversarial edge cases: NaN custom timer, stretch->landing, away resume, s
   getEl("btn-away-save").click();
   assert.equal(posted.filter((m) => m.type === "completeInterstitial").length, 1);
 
-  // 4. Cancel/sleep from pause resets idleChoiceMode back to focus
+  // 4. Cancel/sleep from pause logs endPause and resets idleChoiceMode back to focus
   getEl("btn-pause-sleep").click();
+  assert.equal(posted.some((m) => m.type === "endPause" && m.next === "sleep"), true);
   assert.equal(getEl("card-state-badge").textContent, "Lapin au repos");
 
   // 5. Burrow (terrier) appears when companion is out, and notch hover does not leak listening mood to detached companion
@@ -630,6 +630,27 @@ test("Netflix Still There check-in supports continue, craft mode, and countdown 
   tick1s();
   tick1s();
   assert.equal(posted.filter((m) => m.type === "stillThereExpired").length, 1);
+
+  // Post-hoc away recovery "I was off-screen" keeps full elapsed time and turns on craftMode
+  ctx.BreakGuardianHost.enterStillThereCheckin(300, 60);
+  getEl("btn-still-there-continue").click(); // back to normal focus (craftModeForBlock = false)
+  // Start a clean 50m block at t=0, advance 10m (600s), enterAwayRecovery(360) -> awayFrozenElapsed = 240s (4m)
+  getEl("btn-cancel-block").click();
+  getEl("btn-start").click(); // default 50m block
+  fakeNow += 600_000; // 10m elapsed
+  tick1s();
+  ctx.BreakGuardianHost.enterAwayRecovery(360); // 6m away -> frozen at 4m
+  assert.equal(getEl("panel-away").classList.contains("is-hidden"), false);
+  getEl("away-note").value = "Hobonichi craft";
+  posted.length = 0;
+  getEl("btn-away-craft").click();
+  const craftResumeMsg = posted.find((m) => m.type === "resumeAfterAway");
+  assert.ok(craftResumeMsg);
+  assert.equal(craftResumeMsg.craftMode, true);
+  assert.equal(craftResumeMsg.intent, "Hobonichi craft");
+  assert.equal(getEl("card-state-badge").textContent, "Focus · Hors ordi");
+  tick1s();
+  assert.equal(getEl("pill-text").textContent, "40:00"); // 50m - 10m = 40m (kept the 6m!)
 });
 
 test("Pre-block Off-screen toggle sends craftMode flag on startBlock without mentioning Craft", () => {
@@ -1309,4 +1330,254 @@ test("Single 50m block entering overtime switches bunny to tired once 90m withou
   assert.equal(seenRows.has("7"), true);
   assert.equal(seenRows.has("8"), true);
   assert.equal(seenRows.has("2") || seenRows.has("9"), true);
+});
+
+test("Free/Companion mode counts up with no alarms, runs in place, nods off at 90m, and supports sleep or finish-to-interstitial", () => {
+  const posted = [];
+  const intervals = [];
+  let fakeNow = 1_700_000_000_000;
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, createFakeElement(id));
+    return elements.get(id);
+  };
+  const preset50 = createFakeElement("preset-50");
+  preset50.setAttribute("data-mode", "focus");
+  preset50.setAttribute("data-minutes", "50");
+  const presetFree = createFakeElement("preset-free");
+  presetFree.setAttribute("data-mode", "free");
+  presetFree.setAttribute("data-minutes", "0");
+  const presetPause = createFakeElement("preset-pause");
+  presetPause.setAttribute("data-mode", "pause");
+  presetPause.setAttribute("data-minutes", "0");
+
+  const pillSprite = createFakeElement("pill-bunny-sprite");
+  let createdCount = 0;
+
+  const DateShim = class extends Date {
+    constructor(...args) { super(args.length ? args[0] : fakeNow); }
+    static now() { return fakeNow; }
+  };
+  const ctx = vm.createContext({
+    window: { webkit: { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } } },
+    document: {
+      activeElement: null,
+      documentElement: { lang: "en" },
+      body: createFakeElement("body"),
+      createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
+      getElementById: getEl,
+      querySelectorAll(sel) { return sel === ".preset-btn" ? [preset50, presetFree, presetPause] : []; }
+    },
+    Date: DateShim,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    Math, parseInt, Number, Boolean, String, Array, Object
+  });
+  ctx.window = ctx;
+  ctx.window.webkit = { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } };
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx);
+  ctx.BreakGuardianHost.applyHostState({ language: "fr", hasMusicApp: true, musicEnabled: false });
+
+  const tick1s = intervals.find((i) => i.ms === 1000).fn;
+
+  // Selecting Free mode hides Off-screen row & updates badge
+  presetFree.click();
+  assert.equal(getEl("work-mode-row").classList.contains("is-hidden"), true);
+  assert.equal(getEl("card-state-badge").textContent, "Mode Compagnon");
+  assert.equal(getEl("card-subtitle").textContent, "Chrono libre · zéro alarme");
+
+  // Starting Free mode emits startFree, hides progress bar, labels secondary button "Passer en dodo"
+  getEl("intent-input").value = "Hobonichi soirée";
+  getEl("btn-start").click();
+  assert.equal(posted.some((m) => m.type === "startFree" && m.intent === "Hobonichi soirée"), true);
+  assert.equal(getEl("active-progress-track").classList.contains("is-hidden"), true);
+  assert.equal(getEl("btn-cancel-block").textContent, "Passer en dodo");
+  assert.equal(pillSprite.getAttribute("data-mood"), "free");
+
+  // Count-up at 42m10s -> never triggers stretch/landing/stillThere
+  fakeNow += (42 * 60 + 10) * 1000;
+  tick1s();
+  assert.equal(getEl("pill-text").textContent, "42:10");
+  assert.equal(getEl("active-timer").textContent, "42:10");
+  assert.equal(posted.some((m) => m.type === "enterStretch" || m.type === "enterLanding"), false);
+
+  // Still There & Away Recovery must be ignored in free mode
+  ctx.BreakGuardianHost.enterStillThereCheckin(300, 60);
+  assert.equal(getEl("still-there-box").classList.contains("is-hidden"), true);
+  ctx.BreakGuardianHost.enterAwayRecovery(360);
+  assert.equal(getEl("panel-away").classList.contains("is-hidden"), true);
+
+  // At 95m -> pill formats cleanly as 1h35, timer as 1:35:00, subtitle warns 90 min+, and mood switches to free_tired (>= 90m)
+  fakeNow += (52 * 60 + 50) * 1000; // total 95m00s
+  tick1s();
+  assert.equal(getEl("pill-text").textContent, "1h35");
+  assert.equal(getEl("active-timer").textContent, "1:35:00");
+  assert.equal(getEl("card-subtitle").textContent, "90 min+ sans pause");
+  assert.equal(pillSprite.getAttribute("data-mood"), "free_tired");
+  assert.equal(posted.some((m) => m.type === "enterStretch" || m.type === "enterLanding"), false);
+
+  // Corrupted free snapshot with blockStartMs=0 falls back safely to sleep (never 57 years!)
+  ctx.BreakGuardianHost.restoreSession({ phase: "free", blockStartMs: 0 });
+  assert.equal(getEl("pill-text").textContent, "Zzz");
+  // Restore valid 95m free session before testing finish-to-interstitial
+  ctx.BreakGuardianHost.restoreSession({ phase: "free", intent: "Hobonichi soirée", blockStartMs: fakeNow - 95 * 60_000 });
+  tick1s();
+
+  // Finish free session -> enters interstitial just like a normal focus session (no overtime wording)
+  getEl("btn-finish").click();
+  assert.equal(getEl("panel-interstitial").classList.contains("is-hidden"), false);
+  assert.equal(getEl("summary-duration").textContent, "95 min");
+  assert.equal(getEl("summary-hint").textContent, "Session libre");
+  assert.equal(getEl("interstitial-note").value, "Hobonichi soirée");
+
+  posted.length = 0;
+  getEl("btn-next-block").click();
+  assert.equal(posted.some((m) => m.type === "completeInterstitial" && m.save === true && m.minutes === 95), true);
+  assert.equal(posted.some((m) => m.type === "prepareNextBlock"), true);
+
+  // Quick sleep ("Passer en dodo") from Free mode stops without logging
+  presetFree.click();
+  getEl("btn-start").click();
+  fakeNow += 5 * 60_000;
+  tick1s();
+  posted.length = 0;
+  getEl("btn-cancel-block").click();
+  assert.equal(posted.some((m) => m.type === "cancelBlock"), true);
+  assert.equal(posted.some((m) => m.type === "completeInterstitial"), false);
+  assert.equal(getEl("pill-text").textContent, "Zzz");
+
+  // Verify free mood runs (row 4) and grooms (row 9/2), and free_tired nods off (row 7) + runs (row 4)
+  const freeRows = new Set();
+  for (const r of [0.1, 0.7]) {
+    let t = null;
+    const sp = createFakeElement("free-sp");
+    const bunnyCtx = vm.createContext({
+      window: {},
+      document: { createElement: () => sp },
+      setTimeout: (fn) => { t = fn; return 1; },
+      clearTimeout() {},
+      setInterval() { return 1; },
+      clearInterval() {},
+      Math: { ...Math, random: () => r, floor: Math.floor }
+    });
+    bunnyCtx.window = bunnyCtx;
+    vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), bunnyCtx);
+    const el = bunnyCtx.BreakGuardianBunny.mount(createFakeElement("slot"));
+    bunnyCtx.BreakGuardianBunny.setMood(el, "free");
+    t();
+    freeRows.add(el.getAttribute("data-row"));
+  }
+  assert.equal(freeRows.has("4"), true, "free mood must occasionally run (row 4)");
+  assert.equal(freeRows.has("2") || freeRows.has("9"), true, "free mood must also groom/hop (row 2/9)");
+
+  const freeTiredRows = new Set();
+  for (const r of [0.1, 0.7, 0.95]) {
+    let t = null;
+    const sp = createFakeElement("ft-sp");
+    const bunnyCtx = vm.createContext({
+      window: {},
+      document: { createElement: () => sp },
+      setTimeout: (fn) => { t = fn; return 1; },
+      clearTimeout() {},
+      setInterval() { return 1; },
+      clearInterval() {},
+      Math: { ...Math, random: () => r, floor: Math.floor }
+    });
+    bunnyCtx.window = bunnyCtx;
+    vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), bunnyCtx);
+    const el = bunnyCtx.BreakGuardianBunny.mount(createFakeElement("slot"));
+    bunnyCtx.BreakGuardianBunny.setMood(el, "free_tired");
+    t();
+    freeTiredRows.add(el.getAttribute("data-row"));
+  }
+  assert.equal(freeTiredRows.has("7"), true, "free_tired must nod off (row 7)");
+  assert.equal(freeTiredRows.has("4"), true, "free_tired can still occasionally run (row 4)");
+});
+
+test("Lunch prompt never hijacks open launch card, skip-today dismisses cleanly, and pause resume emits endPause", () => {
+  const posted = [];
+  const intervals = [];
+  let fakeNow = 1_700_000_000_000;
+  const elements = new Map();
+  const getEl = (id) => {
+    if (!elements.has(id)) elements.set(id, createFakeElement(id));
+    return elements.get(id);
+  };
+  const presetPause = createFakeElement("preset-pause");
+  presetPause.setAttribute("data-mode", "pause");
+  presetPause.setAttribute("data-minutes", "0");
+  const pillSprite = createFakeElement("pill-bunny-sprite");
+  let createdCount = 0;
+
+  const DateShim = class extends Date {
+    constructor(...args) { super(args.length ? args[0] : fakeNow); }
+    static now() { return fakeNow; }
+  };
+  const ctx = vm.createContext({
+    window: { webkit: { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } } },
+    document: {
+      activeElement: null,
+      documentElement: { lang: "en" },
+      body: createFakeElement("body"),
+      createElement() { return createdCount++ === 0 ? pillSprite : createFakeElement(); },
+      getElementById: getEl,
+      querySelectorAll(sel) { return sel === ".preset-btn" ? [presetPause] : []; }
+    },
+    Date: DateShim,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: (fn, ms) => { intervals.push({ fn, ms }); return intervals.length; },
+    clearInterval: () => {},
+    requestAnimationFrame: (fn) => fn(),
+    Math, parseInt, Number, Boolean, String, Array, Object
+  });
+  ctx.window = ctx;
+  ctx.window.webkit = { messageHandlers: { guardian: { postMessage(msg) { posted.push(msg); } } } };
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/app.js"), "utf8"), ctx);
+  ctx.BreakGuardianHost.applyHostState({ language: "fr" });
+
+  const tick1s = intervals.find((i) => i.ms === 1000).fn;
+
+  // Start a pause, advance 4 min, click "Reprendre un focus" -> must emit endPause(4, idle) and open idle card
+  presetPause.click();
+  getEl("btn-start").click();
+  fakeNow += 4 * 60_000;
+  tick1s();
+  posted.length = 0;
+  getEl("btn-resume-focus").click();
+  assert.equal(posted.some((m) => m.type === "endPause" && m.minutes === 4 && m.next === "idle"), true);
+  assert.equal(getEl("panel-idle").classList.contains("is-hidden"), false);
+
+  // While idle card is OPEN, triggerLunch MUST NOT hijack panel-idle into panel-lunch
+  ctx.BreakGuardianHost.applyHostState({ lunchAvailable: true, lunchDoneToday: false, triggerLunch: true });
+  assert.equal(getEl("panel-idle").classList.contains("is-hidden"), false);
+  assert.equal(getEl("panel-lunch").classList.contains("is-hidden"), true);
+
+  // Once collapsed, triggerLunch gently switches pill to "Déj ?"
+  ctx.BreakGuardianHost.collapse();
+  ctx.BreakGuardianHost.applyHostState({ lunchAvailable: true, lunchDoneToday: false, triggerLunch: true });
+  assert.equal(getEl("pill-text").textContent, "Déj ?");
+
+  // Clicking "Pas de pause déj aujourd'hui" dismisses lunch for the day and opens panel-idle ready to work
+  ctx.BreakGuardianHost.openFromHost();
+  posted.length = 0;
+  getEl("btn-lunch-skip-today").click();
+  assert.equal(posted.some((m) => m.type === "lunchDismiss"), true);
+  assert.equal(getEl("panel-idle").classList.contains("is-hidden"), false);
+  assert.equal(getEl("panel-lunch").classList.contains("is-hidden"), true);
+  assert.equal(getEl("btn-eat-idle").classList.contains("is-hidden"), true);
+
+  // Stale in-flight host payload within 3s must NOT revert lunchDoneToday or re-show eat buttons
+  ctx.BreakGuardianHost.applyHostState({ lunchAvailable: true, lunchDoneToday: false, triggerLunch: true });
+  assert.equal(getEl("btn-eat-idle").classList.contains("is-hidden"), true);
+  assert.equal(getEl("panel-lunch").classList.contains("is-hidden"), true);
 });

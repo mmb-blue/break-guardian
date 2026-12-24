@@ -368,6 +368,109 @@ final class SystemBridge {
         }
     }
 
+    @available(macOS 14.2, *)
+    private func isOtherAudioOutputRunning() -> Bool {
+        var listAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyProcessObjectList,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &listAddr, 0, nil, &size) == noErr,
+              size > 0 else { return false }
+
+        let count = Int(size) / MemoryLayout<AudioObjectID>.size
+        var procs = [AudioObjectID](repeating: 0, count: count)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &listAddr, 0, nil, &size, &procs) == noErr else {
+            return false
+        }
+
+        let configuredBundle = config.musicAppBundleId.trimmingCharacters(in: .whitespacesAndNewlines)
+        var ignoredBundles: Set<String> = [
+            "com.spotify.client",
+            "com.apple.Music",
+            "com.mmbblue.breakguardian"
+        ]
+        if let ownId = Bundle.main.bundleIdentifier, !ownId.isEmpty {
+            ignoredBundles.insert(ownId)
+        }
+        if !configuredBundle.isEmpty {
+            ignoredBundles.insert(configuredBundle)
+        }
+
+        for procID in procs {
+            var outAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioProcessPropertyIsRunningOutput,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            var isOut: UInt32 = 0
+            var outSize = UInt32(MemoryLayout<UInt32>.size)
+            guard AudioObjectGetPropertyData(procID, &outAddr, 0, nil, &outSize, &isOut) == noErr,
+                  isOut != 0 else { continue }
+
+            var bidAddr = AudioObjectPropertyAddress(
+                mSelector: kAudioProcessPropertyBundleID,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            var bidRef: Unmanaged<CFString>?
+            var bidSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            let bundleID: String
+            if AudioObjectGetPropertyData(procID, &bidAddr, 0, nil, &bidSize, &bidRef) == noErr,
+               let resolved = bidRef?.takeRetainedValue() as String? {
+                bundleID = resolved
+            } else {
+                bundleID = ""
+            }
+            if !ignoredBundles.contains(bundleID) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func detectOtherAudioOutputRunning() -> Bool {
+        if #available(macOS 14.2, *) {
+            return isOtherAudioOutputRunning()
+        }
+        return false
+    }
+
+    static func alarmVolumeDecision(
+        muted: Bool,
+        currentVolume: Int?,
+        overrideRestoreVolume: Int?,
+        alarmVolume: Int,
+        otherAudioRunning: Bool
+    ) -> (shouldRing: Bool, targetAlarmVolume: Int?, restoreVolume: Int?) {
+        // Respect explicit system mute: never unmute macOS or blast a silent video.
+        if muted {
+            return (false, nil, nil)
+        }
+        let restoreTarget = overrideRestoreVolume ?? currentVolume
+        // Respect volume 0 when Break Guardian did not itself fade down from a positive level.
+        if let restore = restoreTarget, restore <= 0 {
+            return (false, nil, nil)
+        }
+        if restoreTarget == nil && (currentVolume ?? 0) <= 0 {
+            return (false, nil, nil)
+        }
+        // If another app (e.g. browser video) is outputting audio, never boost system volume to alarmVolume.
+        if otherAudioRunning {
+            let safeVol: Int?
+            if let restore = overrideRestoreVolume, let cur = currentVolume, cur < restore {
+                safeVol = restore
+            } else {
+                safeVol = nil
+            }
+            return (true, safeVol, overrideRestoreVolume)
+        }
+        let alarmFloor = max(restoreTarget ?? 0, alarmVolume)
+        let raised = currentVolume != nil && alarmFloor > (currentVolume ?? 0)
+        return (true, raised ? alarmFloor : nil, restoreTarget)
+    }
+
     func startStretchFadeOut(remainingSeconds: Int) {
         volumeLock.lock()
         let alreadyDucked = savedVolumeBeforeDuck != nil
@@ -377,7 +480,11 @@ final class SystemBridge {
         checkIsMediaPlaying { [weak self] playing in
             guard let self = self, playing else { return }
             DispatchQueue.global(qos: .utility).async { [weak self] in
-                guard let self = self, let current = self.readOutputVolume(), current > 0 else { return }
+                guard let self = self,
+                      let audio = self.readOutputAudioState(),
+                      !audio.muted,
+                      audio.volume > 0 else { return }
+                let current = audio.volume
 
                 self.volumeLock.lock()
                 if self.savedVolumeBeforeDuck != nil {
@@ -399,7 +506,7 @@ final class SystemBridge {
                         self.volumeLock.lock()
                         let valid = (self.fadeGeneration == gen && self.savedVolumeBeforeDuck != nil && !self.isAlarmRinging)
                         self.volumeLock.unlock()
-                        if valid {
+                        if valid, self.readOutputAudioState()?.muted != true {
                             self.setOutputVolume(targetVol)
                         }
                     }
@@ -420,14 +527,17 @@ final class SystemBridge {
             guard let self = self else { return }
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 guard let self = self else { return }
+                let preAudio = self.readOutputAudioState()
+                let isMuted = preAudio?.muted ?? false
+                let current = preAudio?.volume ?? 0
+
                 self.volumeLock.lock()
-                let saved = self.savedVolumeBeforeDuck ?? self.readOutputVolume()
+                let saved = self.savedVolumeBeforeDuck ?? (isMuted ? nil : preAudio?.volume)
                 self.savedVolumeBeforeDuck = saved
                 let gen = self.cancelPendingFadesLocked()
-                let current = self.readOutputVolume() ?? 0
                 self.volumeLock.unlock()
 
-                if playing && current > 0 {
+                if playing && !isMuted && current > 0 {
                     // Quick smooth tail down to 0 if block ended before stretch steps finished
                     let steps = [(0.0, max(0, current / 2)), (0.45, 0)]
                     var items: [(TimeInterval, DispatchWorkItem)] = []
@@ -438,7 +548,9 @@ final class SystemBridge {
                             self.volumeLock.lock()
                             let valid = (self.fadeGeneration == gen)
                             self.volumeLock.unlock()
-                            if valid { self.setOutputVolume(vol) }
+                            if valid, self.readOutputAudioState()?.muted != true {
+                                self.setOutputVolume(vol)
+                            }
                         }
                         items.append((delay, item))
                         self.pendingFadeItems.append(item)
@@ -449,7 +561,7 @@ final class SystemBridge {
                     }
                 }
 
-                let finishDelay: TimeInterval = (playing && current > 0) ? 0.95 : 0.05
+                let finishDelay: TimeInterval = (playing && !isMuted && current > 0) ? 0.95 : 0.05
                 DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + finishDelay) { [weak self] in
                     guard let self = self else { return }
                     self.volumeLock.lock()
@@ -481,14 +593,22 @@ final class SystemBridge {
 
         guard let vol = saved else { return }
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            self?.setOutputVolume(vol)
+            guard let self = self, self.readOutputAudioState()?.muted != true else { return }
+            self.setOutputVolume(vol)
         }
     }
 
     func stopMusicAndRestoreVolumeForBreak(musicWasEnabled: Bool) {
         checkIsMediaPlaying { [weak self] playing in
-            if playing || musicWasEnabled {
-                self?.sendMediaCommand(1) // kMRPause
+            guard let self = self else { return }
+            if playing {
+                self.sendMediaCommand(1) // kMRPause
+            } else if musicWasEnabled {
+                self.isConfiguredMusicAppNowPlaying { [weak self] isNowPlaying in
+                    if isNowPlaying {
+                        self?.sendMediaCommand(1)
+                    }
+                }
             }
         }
         volumeLock.lock()
@@ -499,7 +619,8 @@ final class SystemBridge {
 
         if let vol = saved {
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                self?.setOutputVolume(vol)
+                guard let self = self, self.readOutputAudioState()?.muted != true else { return }
+                self.setOutputVolume(vol)
             }
         }
     }
@@ -554,10 +675,22 @@ final class SystemBridge {
         guard !isMicrophoneInUse() else { return }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self = self else { return }
-            let preChimeVol = self.readOutputVolume()
-            let restoreTarget = overrideRestoreVolume ?? preChimeVol
-            let alarmFloor = max(restoreTarget ?? 0, self.config.alarmVolume)
-            let raisedForAlarm = preChimeVol != nil && alarmFloor > (preChimeVol ?? 0)
+            let preAudio = self.readOutputAudioState()
+            let decision = Self.alarmVolumeDecision(
+                muted: preAudio?.muted ?? false,
+                currentVolume: preAudio?.volume,
+                overrideRestoreVolume: overrideRestoreVolume,
+                alarmVolume: self.config.alarmVolume,
+                otherAudioRunning: self.detectOtherAudioOutputRunning()
+            )
+            guard decision.shouldRing else {
+                if resumeMusicAfter {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                        self?.resumeMusicAfterChimeIfNeeded(true)
+                    }
+                }
+                return
+            }
 
             self.volumeLock.lock()
             self.alarmGeneration &+= 1
@@ -565,8 +698,8 @@ final class SystemBridge {
             self.isAlarmRinging = true
             self.volumeLock.unlock()
 
-            if raisedForAlarm {
-                self.setOutputVolume(alarmFloor)
+            if let targetVol = decision.targetAlarmVolume {
+                self.setOutputVolume(targetVol)
             }
 
             DispatchQueue.main.async { [weak self] in
@@ -580,7 +713,8 @@ final class SystemBridge {
                 let stillValid = (self.alarmGeneration == myAlarmGen)
                 self.isAlarmRinging = false
                 self.volumeLock.unlock()
-                if stillValid, let restoreVol = restoreTarget {
+                if stillValid, let restoreVol = decision.restoreVolume,
+                   self.readOutputAudioState()?.muted != true {
                     self.setOutputVolume(restoreVol)
                 }
                 if resumeMusicAfter {
@@ -650,10 +784,17 @@ final class SystemBridge {
         }
     }
 
-    private func readOutputVolume() -> Int? {
-        guard let out = runOsascript("output volume of (get volume settings)"),
-              let val = Int(out) else { return nil }
-        return val
+    static func parseVolumeSettingsOutput(_ raw: String?) -> (volume: Int, muted: Bool)? {
+        guard let raw = raw else { return nil }
+        let parts = raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard parts.count >= 2, let vol = Int(parts[0]) else { return nil }
+        let muted = parts[1].lowercased() == "true"
+        return (max(0, min(100, vol)), muted)
+    }
+
+    private func readOutputAudioState() -> (volume: Int, muted: Bool)? {
+        let out = runOsascript("set vs to get volume settings\nreturn (output volume of vs as string) & \",\" & (output muted of vs as string)")
+        return Self.parseVolumeSettingsOutput(out)
     }
 
     private func setOutputVolume(_ value: Int) {
@@ -772,6 +913,9 @@ final class SystemBridge {
             callout = "warning"
         case "away":
             stateLabel = isFr ? "⏸️ Absence détectée" : "⏸️ Away detected"
+            callout = "tip"
+        case "free":
+            stateLabel = isFr ? "🐇 Mode Compagnon (Libre)" : "🐇 Companion mode (Free)"
             callout = "tip"
         case "pause":
             stateLabel = isFr ? "🌿 En pause" : "🌿 On a break"
@@ -946,7 +1090,7 @@ final class SystemBridge {
 
         let pastTrigger = (hour > config.lunchPromptHour) ||
                           (hour == config.lunchPromptHour && minute >= config.lunchPromptMinute)
-        let beforeCutoff = hour < 15
+        let beforeCutoff = hour < 14
         return pastTrigger && beforeCutoff
     }
 
