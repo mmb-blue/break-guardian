@@ -136,6 +136,9 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     private var lastMicInUse: Bool = false
     private var lunchPromptLoggedForDay: String = ""
     private var pendingRestoredSession: [String: Any]?
+    private var lastUpdateCheckAt: Date?
+    private var bootUpdateRetryPending: Bool = false
+    private var isAutoUpdateCheckInFlight: Bool = false
 
     private var statusTimer: Timer?
     private var hoverWatchTimer: Timer?
@@ -259,10 +262,28 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         panel.orderFrontRegardless()
         startBackgroundMonitor()
         startProximityWatch()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-            self?.updater.checkForUpdates(silent: true) { [weak self] _ in
-                self?.pushHostState(triggerLunch: false)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0) { [weak self] in
+            self?.runSilentUpdateCheck(isBoot: true)
+        }
+    }
+
+    private func runSilentUpdateCheck(isBoot: Bool = false) {
+        guard !isAutoUpdateCheckInFlight else { return }
+        if updater.status.state == "installing" { return }
+        isAutoUpdateCheckInFlight = true
+        lastUpdateCheckAt = Date()
+        if !isBoot {
+            bootUpdateRetryPending = false
+        }
+        updater.checkForUpdates(silent: true) { [weak self] _ in
+            guard let self = self else { return }
+            self.isAutoUpdateCheckInFlight = false
+            if isBoot {
+                self.bootUpdateRetryPending = !self.updater.lastCheckSucceeded
+            } else if self.updater.lastCheckSucceeded {
+                self.bootUpdateRetryPending = false
             }
+            self.pushHostState(triggerLunch: false)
         }
     }
 
@@ -452,6 +473,17 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         sleepStartedAt = nil
         let slept = Int(max(0, Date().timeIntervalSince(started)))
         logger.log(source: .system, event: "SYSTEM_WAKE", mode: activePhase, details: "slept=\(slept)s")
+        if AppUpdater.shouldRunAutomaticCheck(
+            lastAttemptAt: lastUpdateCheckAt,
+            lastSucceeded: updater.lastCheckSucceeded,
+            bootRetryPending: bootUpdateRetryPending,
+            now: Date(),
+            isWake: true
+        ) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 8.0) { [weak self] in
+                self?.runSilentUpdateCheck(isBoot: false)
+            }
+        }
         guard slept > 0 else { return }
         if slept > 15 && stillThereActive {
             resetIdleTracking(clearCraftMode: false)
@@ -650,6 +682,18 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                         }
                     }
                 }
+            }
+
+            if !self.isAutoUpdateCheckInFlight,
+               self.lastUpdateCheckAt != nil,
+               AppUpdater.shouldRunAutomaticCheck(
+                lastAttemptAt: self.lastUpdateCheckAt,
+                lastSucceeded: self.updater.lastCheckSucceeded,
+                bootRetryPending: self.bootUpdateRetryPending,
+                now: Date(),
+                isWake: false
+            ) {
+                self.runSilentUpdateCheck(isBoot: false)
             }
 
             let lunch = self.bridge.checkLunchPrompt()

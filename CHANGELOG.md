@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.7.1 — 2026-12-25
+
+### Improved
+- **Automatic periodic & wake update checks:** Break Guardian now checks GitHub Releases silently at startup (`+5s` with a single `+60s` offline retry), every **6 hours** while running, and on Mac wake (`+8s` after lid open if the last check failed or is `>= 1h` old) — so MacBook users who rarely reboot still discover new versions automatically.
+- **Visible, non-intrusive footer update pill (`↑ vX.Y.Z`):** When an update is available, a soft mint pill appears right beside `⚙️` in the card footer (zero popups, zero menu-bar noise); clicking it opens Settings straight to the 1-click install button.
+
 ## v2.7.0 — 2026-12-25 🎄
 
 > *Happy Holidays & Joyeuses fêtes to everyone reading this — hope your bunny keeps you cozy company without ever interrupting your flow!* 🐇✨

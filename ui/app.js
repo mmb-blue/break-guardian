@@ -20,6 +20,8 @@
   const cardWaterBadge = document.getElementById("card-water-badge");
   const btnSettings = document.getElementById("btn-settings");
   const gearUpdateDot = document.getElementById("gear-update-dot");
+  const btnFooterUpdate = document.getElementById("btn-footer-update");
+  const footerUpdateLabel = document.getElementById("footer-update-label");
 
   const panelIdle = document.getElementById("panel-idle");
   const panelActive = document.getElementById("panel-active");
@@ -144,8 +146,8 @@
     notchWidth: 0,
     notchHeight: 0,
     updateStatus: {
-      currentVersion: "2.7.0",
-      latestVersion: "2.7.0",
+      currentVersion: "2.7.1",
+      latestVersion: "2.7.1",
       updateAvailable: false,
       state: "idle",
       message: ""
@@ -510,7 +512,16 @@
     screenCountChip.textContent = `${state.screenIndex}/${Math.max(1, state.screenCount)}`;
     btnSwitchScreen.setAttribute("title", `${tr("switchScreenTitle")} · ${state.screenLabel}`);
     btnSettings.classList.toggle("is-active", state.settingsOpen);
-    gearUpdateDot.classList.toggle("is-hidden", !state.updateStatus.updateAvailable);
+    const hasUpdate = Boolean(state.updateStatus && state.updateStatus.updateAvailable);
+    gearUpdateDot.classList.toggle("is-hidden", !hasUpdate);
+    if (btnFooterUpdate) {
+      const showFooterUpdate = hasUpdate && !state.settingsOpen;
+      btnFooterUpdate.classList.toggle("is-hidden", !showFooterUpdate);
+      if (showFooterUpdate && footerUpdateLabel) {
+        const latVer = state.updateStatus.latestVersion || state.updateStatus.currentVersion || "2.7.1";
+        footerUpdateLabel.textContent = tr("footerUpdatePill", { ver: latVer });
+      }
+    }
 
     const musicLabel = `${state.musicAppName} ↗`;
     const musicTitle = tr("musicOpenTitle", { app: state.musicAppName });
@@ -613,7 +624,7 @@
 
       settingsUpdateRow.classList.toggle("is-hidden", state.isSetupMode);
       const upd = state.updateStatus || {};
-      const curVer = upd.currentVersion || "2.7.0";
+      const curVer = upd.currentVersion || "2.7.1";
       const latVer = upd.latestVersion || curVer;
       if (upd.state === "installing") {
         setUpdateStatus.textContent = tr("updateAvailableText", { ver: latVer, cur: curVer });
@@ -1060,6 +1071,14 @@
       openSettings({ setupMode: false });
     }
   });
+
+  if (btnFooterUpdate) {
+    btnFooterUpdate.addEventListener("click", () => {
+      if (!state.settingsOpen) {
+        openSettings({ setupMode: false });
+      }
+    });
+  }
 
   const selectSettingsLang = (lang) => {
     const norm = i18n ? i18n.normalize(lang) : lang;

@@ -70,7 +70,17 @@ enum UpdaterQA {
         defer { try? FileManager.default.removeItem(at: tmpFile) }
         let computed = try AppUpdater.computeSHA256Hex(of: tmpFile)
         precondition(computed == "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824")
-        print("✅ AppUpdater security, SHA-256 & version checks passed")
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        precondition(AppUpdater.shouldRunAutomaticCheck(lastAttemptAt: nil, lastSucceeded: false, bootRetryPending: false, now: t0, isWake: false) == true)
+        precondition(AppUpdater.shouldRunAutomaticCheck(lastAttemptAt: t0, lastSucceeded: true, bootRetryPending: false, now: t0.addingTimeInterval(3600), isWake: false) == false)
+        precondition(AppUpdater.shouldRunAutomaticCheck(lastAttemptAt: t0, lastSucceeded: true, bootRetryPending: false, now: t0.addingTimeInterval(6 * 3600), isWake: false) == true)
+        precondition(AppUpdater.shouldRunAutomaticCheck(lastAttemptAt: t0, lastSucceeded: false, bootRetryPending: true, now: t0.addingTimeInterval(30), isWake: false) == false)
+        precondition(AppUpdater.shouldRunAutomaticCheck(lastAttemptAt: t0, lastSucceeded: false, bootRetryPending: true, now: t0.addingTimeInterval(60), isWake: false) == true)
+        precondition(AppUpdater.shouldRunAutomaticCheck(lastAttemptAt: t0, lastSucceeded: false, bootRetryPending: false, now: t0.addingTimeInterval(300), isWake: false) == false)
+        precondition(AppUpdater.shouldRunAutomaticCheck(lastAttemptAt: t0, lastSucceeded: true, bootRetryPending: false, now: t0.addingTimeInterval(1800), isWake: true) == false)
+        precondition(AppUpdater.shouldRunAutomaticCheck(lastAttemptAt: t0, lastSucceeded: true, bootRetryPending: false, now: t0.addingTimeInterval(3600), isWake: true) == true)
+        precondition(AppUpdater.shouldRunAutomaticCheck(lastAttemptAt: t0, lastSucceeded: false, bootRetryPending: false, now: t0.addingTimeInterval(10), isWake: true) == true)
+        print("✅ AppUpdater security, SHA-256, schedule & version checks passed")
     }
 }
 SWIFT

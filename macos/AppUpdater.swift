@@ -51,6 +51,28 @@ final class AppUpdater {
         "release-assets.githubusercontent.com"
     ]
 
+    static let periodicCheckInterval: TimeInterval = 6 * 3600
+    static let wakeRecheckMinInterval: TimeInterval = 3600
+    static let bootRetryDelay: TimeInterval = 60
+
+    static func shouldRunAutomaticCheck(
+        lastAttemptAt: Date?,
+        lastSucceeded: Bool,
+        bootRetryPending: Bool,
+        now: Date,
+        isWake: Bool
+    ) -> Bool {
+        guard let last = lastAttemptAt else { return true }
+        let elapsed = now.timeIntervalSince(last)
+        if isWake {
+            return !lastSucceeded || elapsed >= wakeRecheckMinInterval
+        }
+        if !lastSucceeded && bootRetryPending {
+            return elapsed >= bootRetryDelay
+        }
+        return elapsed >= periodicCheckInterval
+    }
+
     private let lock = NSLock()
     private let redirectDelegate = TrustedGitHubRedirectDelegate()
     private lazy var session: URLSession = {
@@ -59,6 +81,7 @@ final class AppUpdater {
         return URLSession(configuration: cfg, delegate: redirectDelegate, delegateQueue: nil)
     }()
     private(set) var status: AppUpdateStatus
+    private(set) var lastCheckSucceeded: Bool = false
 
     init() {
         let ver = Self.currentAppVersion()
@@ -240,6 +263,7 @@ final class AppUpdater {
             )
             self.lock.lock()
             self.status = nextStatus
+            self.lastCheckSucceeded = true
             self.lock.unlock()
             DispatchQueue.main.async { completion(nextStatus) }
         }.resume()
@@ -247,6 +271,7 @@ final class AppUpdater {
 
     private func finishCheckWithError(silent: Bool, current: String, msg: String, completion: @escaping (AppUpdateStatus) -> Void) {
         lock.lock()
+        lastCheckSucceeded = false
         if !silent {
             status = AppUpdateStatus(
                 currentVersion: current,
