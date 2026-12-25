@@ -508,8 +508,24 @@ final class QARunner: NSObject, WKNavigationDelegate {
         assert(multiScreenShown, "Multi-screen (screenCount=2) MUST reveal screen switch icon and 2/2 chip")
         assert(recorder.last(of: "saveSettings")?["musicAppBundleId"] as? String == "com.spotify.client", "saveSettings must include chosen Spotify bundleId")
 
-        _ = eval("document.getElementById('btn-settings').click();")
+        // Footer update pill must be visible when updateAvailable=true outside Settings, fit cleanly, and open Settings on click
+        let footerPillVisible = eval("!document.getElementById('btn-footer-update').classList.contains('is-hidden')") as? Bool ?? false
+        let footerPillText = eval("document.getElementById('footer-update-label')?.textContent?.trim()") as? String ?? ""
+        assert(footerPillVisible && footerPillText == "↑ v2.5.1", "Footer update pill must show '↑ v2.5.1' when updateAvailable=true, got visible=\(footerPillVisible) text='\(footerPillText)'")
+        let footerNoOverflow = eval("document.getElementById('card-view').scrollWidth <= document.getElementById('card-view').clientWidth") as? Bool ?? false
+        assert(footerNoOverflow, "Card footer with water + update pill + gear must NOT overflow")
+        if let r = recorder.last(of: "resize"),
+           let w = (r["width"] as? NSNumber)?.doubleValue,
+           let h = (r["height"] as? NSNumber)?.doubleValue {
+            window.setFrame(NSRect(x: 0, y: 0, width: w, height: h), display: true)
+            webView.frame = NSRect(x: 0, y: 0, width: w, height: h)
+        }
+        snapshot("qa_17_footer_update_pill.png")
+
+        _ = eval("document.getElementById('btn-footer-update').click();")
         _ = waitUntil(0.2) { false }
+        let footerPillHiddenInSettings = eval("document.getElementById('btn-footer-update').classList.contains('is-hidden')") as? Bool ?? false
+        assert(footerPillHiddenInSettings, "Footer update pill must hide once Settings opens")
         let saveInitiallyDisabled = eval("document.getElementById('btn-settings-save').disabled === true") as? Bool ?? false
         assert(saveInitiallyDisabled, "Save button in Settings must be disabled/dimmed until a setting changes")
         _ = eval("window.BreakGuardianHost.collapse(); window.BreakGuardianHost.collapseIfNotTyping();")

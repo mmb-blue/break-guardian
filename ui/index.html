@@ -258,7 +258,7 @@
           </div>
 
           <div id="settings-update-row" class="settings-update-row">
-            <span id="set-update-status" class="settings-hint">v2.7.0</span>
+            <span id="set-update-status" class="settings-hint">v2.7.1</span>
             <div class="settings-row-actions">
               <button id="btn-update-action" class="ghost-btn" type="button" data-i18n="updateCheckBtn">Check updates</button>
               <button id="btn-quit-app" class="ghost-btn ghost-danger" type="button" data-i18n="quitAppBtn" data-i18n-title="quitAppTitle" title="Quit Break Guardian">Quit</button>
@@ -280,13 +280,18 @@
             <span data-i18n="cardWaterLabel">+1 glass</span>
             <span id="card-water-badge" class="water-count-badge">0</span>
           </button>
-          <button id="btn-settings" class="icon-btn rim-glass footer-gear-btn" type="button" data-i18n-title="settingsBtnTitle" data-i18n-aria="settingsBtnAria" title="Settings" aria-label="Settings">
-            <svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-              <circle cx="12" cy="12" r="3" />
-            </svg>
-            <span id="gear-update-dot" class="gear-update-dot is-hidden" aria-hidden="true"></span>
-          </button>
+          <div class="card-footer-right">
+            <button id="btn-footer-update" class="footer-update-btn is-hidden" type="button" data-i18n-title="footerUpdateTitle" title="New version available — open Settings to update">
+              <span id="footer-update-label">↑ v2.7.1</span>
+            </button>
+            <button id="btn-settings" class="icon-btn rim-glass footer-gear-btn" type="button" data-i18n-title="settingsBtnTitle" data-i18n-aria="settingsBtnAria" title="Settings" aria-label="Settings">
+              <svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              <span id="gear-update-dot" class="gear-update-dot is-hidden" aria-hidden="true"></span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

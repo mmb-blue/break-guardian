@@ -1580,4 +1580,15 @@ test("Lunch prompt never hijacks open launch card, skip-today dismisses cleanly,
   ctx.BreakGuardianHost.applyHostState({ lunchAvailable: true, lunchDoneToday: false, triggerLunch: true });
   assert.equal(getEl("btn-eat-idle").classList.contains("is-hidden"), true);
   assert.equal(getEl("panel-lunch").classList.contains("is-hidden"), true);
+
+  // Footer update pill appears when updateAvailable=true, hides inside Settings, and clicking it opens Settings
+  assert.equal(getEl("btn-footer-update").classList.contains("is-hidden"), true);
+  ctx.BreakGuardianHost.applyHostState({
+    updateStatus: { currentVersion: "2.7.1", latestVersion: "2.8.0", updateAvailable: true, state: "available", message: "" }
+  });
+  assert.equal(getEl("btn-footer-update").classList.contains("is-hidden"), false);
+  assert.equal(getEl("footer-update-label").textContent, "↑ v2.8.0");
+  getEl("btn-footer-update").click();
+  assert.equal(getEl("panel-settings").classList.contains("is-hidden"), false);
+  assert.equal(getEl("btn-footer-update").classList.contains("is-hidden"), true);
 });

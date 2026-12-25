@@ -93,6 +93,8 @@
       updateUpToDate: "v{ver} · Up to date",
       updateAvailableText: "v{ver} available",
       updateErrorText: "v{cur} · Check failed",
+      footerUpdatePill: "↑ v{ver}",
+      footerUpdateTitle: "New version available — open Settings to update",
       quitAppBtn: "Quit",
       quitAppTitle: "Quit Break Guardian",
 
@@ -244,6 +246,8 @@
       updateUpToDate: "v{ver} · À jour",
       updateAvailableText: "v{ver} dispo",
       updateErrorText: "v{cur} · Échec vérif",
+      footerUpdatePill: "↑ v{ver}",
+      footerUpdateTitle: "Nouvelle version dispo — ouvrir les réglages pour installer",
       quitAppBtn: "Quitter",
       quitAppTitle: "Quitter Break Guardian",
 
