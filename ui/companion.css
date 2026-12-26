@@ -41,6 +41,22 @@ html, body {
   pointer-events: auto;
 }
 
+/* Fox companion stays naked at rest; hover-bar [timer] [◉] reveals strictly on hover */
+.stage[data-species="fox"] .hover-bar {
+  opacity: 0;
+  transform: translateY(3px);
+  pointer-events: none;
+  transition: opacity 160ms ease, transform 160ms ease, gap 120ms ease;
+}
+
+.stage[data-species="fox"]:hover .hover-bar,
+.stage[data-species="fox"].is-hovering .hover-bar {
+  opacity: 1;
+  transform: translateY(0);
+  gap: 4px;
+  pointer-events: auto;
+}
+
 .hover-pill,
 .corner-reset-btn {
   height: 22px;
@@ -186,6 +202,53 @@ html, body {
   animation: bunnyStartle 0.45s cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
+/* Dedicated fox sprite: identical 88x88 slot, zero CSS tint/hue/sepia filters, native 1.0 brightness */
+.fox-sprite {
+  width: 100%;
+  height: 100%;
+  background-image: url("assets/fox-sprites.png");
+  background-size: 300% 1000%;
+  background-repeat: no-repeat;
+  transform-origin: 50% 92%;
+  will-change: transform, background-position;
+  pointer-events: none;
+  filter: none;
+  animation: foxGroundedBreathe 4.2s ease-in-out infinite;
+}
+
+.fox-sprite[data-mood="sleep"] {
+  animation: foxSleepBreathe 5.8s ease-in-out infinite;
+}
+
+.fox-sprite[data-mood="tired"] {
+  animation: foxTiredBreathe 3.8s ease-in-out infinite;
+}
+
+.fox-sprite.is-startle {
+  animation: foxStartle 0.45s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+@keyframes foxGroundedBreathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(0.994, 1.028); }
+}
+
+@keyframes foxSleepBreathe {
+  0%, 100% { transform: scale(1, 1); }
+  46%, 56% { transform: scale(1.020, 1.038); }
+}
+
+@keyframes foxTiredBreathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(0.992, 1.034); }
+}
+
+@keyframes foxStartle {
+  0% { transform: translateY(1px) scaleY(0.97); }
+  40% { transform: translateY(-2.5px) scaleY(1.025); }
+  100% { transform: translateY(0px) scaleY(1); }
+}
+
 @keyframes bunnyDeepBreathe {
   0%, 100% { transform: scaleY(1) scaleX(1); }
   45%, 58% { transform: scaleY(1.045) scaleX(1.018); }
@@ -208,5 +271,6 @@ html, body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bunny-sprite { animation: none !important; }
+  .bunny-sprite,
+  .fox-sprite { animation: none !important; }
 }

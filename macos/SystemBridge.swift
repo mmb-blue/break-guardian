@@ -818,6 +818,21 @@ final class SystemBridge {
         }
     }
 
+    func lastDrinkTimestampMs() -> Double {
+        waterQueue.sync {
+            let today = Self.todayString()
+            let url = config.waterFileURL
+            guard let data = try? Data(contentsOf: url),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  (json["date"] as? String) == today,
+                  let ts = (json["last_drink_timestamp"] as? NSNumber)?.doubleValue,
+                  ts.isFinite, ts > 0 else {
+                return 0
+            }
+            return floor(ts * 1000.0)
+        }
+    }
+
     func incrementWaterCount() -> Int {
         waterQueue.sync {
             let today = Self.todayString()
@@ -915,7 +930,7 @@ final class SystemBridge {
             stateLabel = isFr ? "⏸️ Absence détectée" : "⏸️ Away detected"
             callout = "tip"
         case "free":
-            stateLabel = isFr ? "🐇 Mode Compagnon (Libre)" : "🐇 Companion mode (Free)"
+            stateLabel = isFr ? "🦊 Mode Compagnon (Libre)" : "🦊 Companion mode (Free)"
             callout = "tip"
         case "pause":
             stateLabel = isFr ? "🌿 En pause" : "🌿 On a break"

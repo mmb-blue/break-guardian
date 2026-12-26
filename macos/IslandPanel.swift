@@ -6,13 +6,20 @@ import WebKit
 enum LocalWebViewGuard {
     static let allowedMoods: Set<String> = [
         "sleep", "listening", "focus", "tired", "free", "free_tired", "meeting", "stretch", "overtime", "overtime_tired",
-        "away", "pause", "pause_ready", "happy", "drink", "lunch"
+        "away", "pause", "pause_ready", "happy", "drink", "lunch",
+        "chill", "pet", "water", "drinking", "impatient", "groom", "play_star"
     ]
+    static let allowedSpecies: Set<String> = ["bunny", "fox"]
     static let allowedFocusPhases: Set<String> = ["focus", "stretch", "overtime"]
     static let allowedCompanionPhases: Set<String> = [
         "sleep", "focus", "free", "stretch", "overtime", "pause", "pause_ready",
         "interstitial", "away", "lunch", "meeting"
     ]
+
+    static func sanitizedSpecies(_ raw: Any?) -> String {
+        guard let str = raw as? String, allowedSpecies.contains(str) else { return "bunny" }
+        return str
+    }
 
     static func sanitizedCompanionPhase(_ raw: Any?, fallback: String) -> String {
         guard let str = raw as? String, allowedCompanionPhases.contains(str) else { return fallback }
@@ -133,6 +140,8 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     private var setupPending: Bool
     private var isModalPickerOpen: Bool = false
     private var idleWatchResetAt: Date = .distantPast
+    private var lastReportedFreeIdle: Int = 0
+    private var freeWakeCheckCounter: Int = 0
     private var lastMicInUse: Bool = false
     private var lunchPromptLoggedForDay: String = ""
     private var pendingRestoredSession: [String: Any]?
@@ -216,6 +225,24 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 self.webView.evaluateJavaScript("window.BreakGuardianHost && window.BreakGuardianHost.setCompanionOut(false);", completionHandler: nil)
             }
             self.companion.hide()
+        }
+        companion.onFoxDrinkRequested = { [weak self] in
+            guard let self = self else { return }
+            DispatchQueue.main.async {
+                self.webView.evaluateJavaScript("window.BreakGuardianHost && window.BreakGuardianHost.triggerWaterFromCompanion();", completionHandler: nil)
+            }
+        }
+        companion.onFoxDrinkDone = { [weak self] seq in
+            guard let self = self else { return }
+            DispatchQueue.main.async {
+                self.webView.callAsyncJavaScript(
+                    "window.BreakGuardianHost && window.BreakGuardianHost.notifyFoxDrinkDone(seq);",
+                    arguments: ["seq": seq],
+                    in: nil,
+                    in: .page,
+                    completionHandler: nil
+                )
+            }
         }
 
         NotificationCenter.default.addObserver(
@@ -352,7 +379,24 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     private func startProximityWatch() {
         proximityTimer?.invalidate()
         proximityTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
-            guard let self = self, !self.isExpanded, let screen = self.currentScreen() else { return }
+            guard let self = self else { return }
+            // Fast wake-up (~0.5s) when fox is curled up asleep in Free mode and the user returns
+            if self.activePhase == "free",
+               !self.craftModeForBlock,
+               self.lastReportedFreeIdle >= self.config.idlePauseSeconds {
+                self.freeWakeCheckCounter += 1
+                if self.freeWakeCheckCounter >= 10 {
+                    self.freeWakeCheckCounter = 0
+                    if self.bridge.idleSeconds() < 5 {
+                        self.lastReportedFreeIdle = 0
+                        self.pushHostState(triggerLunch: false)
+                    }
+                }
+            } else {
+                self.freeWakeCheckCounter = 0
+            }
+
+            guard !self.isExpanded, let screen = self.currentScreen() else { return }
             let loc = NSEvent.mouseLocation
             // Only track when cursor is on this screen's horizontal span
             guard loc.x >= screen.frame.minX && loc.x <= screen.frame.maxX else {
@@ -595,8 +639,14 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             )
             if (restored["companionOut"] as? Bool) == true {
                 let rPhase = restored["phase"] as? String ?? "sleep"
-                let rMood = LocalWebViewGuard.allowedMoods.contains(rPhase) ? rPhase : "focus"
-                companion.show(onScreenIndex: selectedScreenIndex, mood: rMood, phase: rPhase, timerText: "…", language: config.language)
+                let rSpecies = rPhase == "free" ? "fox" : "bunny"
+                let rMood: String
+                if rPhase == "free" {
+                    rMood = "chill"
+                } else {
+                    rMood = LocalWebViewGuard.allowedMoods.contains(rPhase) ? rPhase : "focus"
+                }
+                companion.show(onScreenIndex: selectedScreenIndex, species: rSpecies, mood: rMood, phase: rPhase, timerText: "…", language: config.language)
             }
         }
         pushHostState(triggerLunch: false)
@@ -626,6 +676,13 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 self.logger.log(source: .system, event: "MIC_CHANGED", mode: self.activePhase, details: "in_use=\(inMeeting)")
             }
             let isFocusPhase = ["focus", "stretch", "overtime"].contains(self.activePhase)
+            if self.activePhase == "free" {
+                let rawIdle = self.bridge.idleSeconds()
+                let sinceReset = Date().timeIntervalSince(self.idleWatchResetAt)
+                self.lastReportedFreeIdle = Int(min(rawIdle, max(0, sinceReset)))
+            } else {
+                self.lastReportedFreeIdle = 0
+            }
 
             if isFocusPhase {
                 if inMeeting && self.stillThereActive {
@@ -716,6 +773,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             let payload: [String: Any] = [
                 "language": self.config.language,
                 "waterCount": self.bridge.currentWaterCount(),
+                "lastDrinkTimestampMs": self.bridge.lastDrinkTimestampMs(),
                 "musicEnabled": self.bridge.isMusicPrefEnabled,
                 "musicPlaying": playing,
                 "musicAppBundleId": self.config.musicAppBundleId,
@@ -728,6 +786,8 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 "needsSetup": self.setupPending,
                 "preSignalMinutes": self.config.preSignalMinutes,
                 "stillThereCountdownSeconds": self.config.stillThereCountdownSeconds,
+                "freeIdleSeconds": self.activePhase == "free" ? self.lastReportedFreeIdle : 0,
+                "freeSleepIdleSeconds": self.config.idlePauseSeconds,
                 "craftModeForBlock": self.craftModeForBlock,
                 "companionOut": self.companion.isVisible,
                 "inMeeting": self.bridge.isMicrophoneInUse(),
@@ -1022,18 +1082,20 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         case "startFree":
             let intent = String((body["intent"] as? String ?? "").prefix(240))
             let music = body["musicEnabled"] as? Bool ?? false
+            let craftMode = body["craftMode"] as? Bool ?? false
             activeTargetMinutes = 0
             activeIntent = intent
             activePhase = "free"
             awayTriggeredForBlock = false
+            lastReportedFreeIdle = 0
             resetIdleTracking(clearCraftMode: true)
-            craftModeForBlock = true
+            craftModeForBlock = craftMode
             let intentDesc = intent.trimmingCharacters(in: .whitespacesAndNewlines)
             logger.log(
                 source: .user,
                 event: "START_FREE",
                 mode: "free",
-                details: "mode=companion | music=\(music ? "on" : "off")" + (intentDesc.isEmpty ? "" : " | intent=\"\(intentDesc)\"")
+                details: "mode=fox_companion | music=\(music ? "on" : "off") | craft=\(craftMode ? "on" : "off")" + (intentDesc.isEmpty ? "" : " | intent=\"\(intentDesc)\"")
             )
             bridge.startMusicIfEnabled(music) { [weak self] appName in
                 DispatchQueue.main.async {
@@ -1305,13 +1367,16 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
 
         case "toggleCompanion":
             let out = body["out"] as? Bool ?? false
-            let rawMood = body["mood"] as? String ?? "focus"
-            let mood = LocalWebViewGuard.allowedMoods.contains(rawMood) ? rawMood : "focus"
+            let species = LocalWebViewGuard.sanitizedSpecies(body["species"])
+            let fallbackMood = species == "fox" ? "chill" : "focus"
+            let rawMood = body["mood"] as? String ?? fallbackMood
+            let mood = LocalWebViewGuard.allowedMoods.contains(rawMood) ? rawMood : fallbackMood
             let phase = LocalWebViewGuard.sanitizedCompanionPhase(body["phase"], fallback: activePhase)
             let timerText = String((body["timer"] as? String ?? "Zzz").prefix(32))
-            logger.log(source: .user, event: out ? "COMPANION_OUT" : "COMPANION_IN", mode: activePhase, details: "mood=\(mood)")
+            let drinkSeq = max(0, (body["drinkSeq"] as? NSNumber)?.intValue ?? 0)
+            logger.log(source: .user, event: out ? "COMPANION_OUT" : "COMPANION_IN", mode: activePhase, details: "species=\(species) | mood=\(mood)")
             if out {
-                companion.show(onScreenIndex: selectedScreenIndex, mood: mood, phase: phase, timerText: timerText, language: config.language)
+                companion.show(onScreenIndex: selectedScreenIndex, species: species, mood: mood, phase: phase, timerText: timerText, language: config.language, drinkSeq: drinkSeq)
             } else {
                 companion.hide()
             }
@@ -1325,7 +1390,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 guard let v = (raw as? NSNumber)?.doubleValue, v.isFinite, v >= 0 else { return 0 }
                 return v
             }
-            let sanitized: [String: Any] = [
+            var sanitized: [String: Any] = [
                 "phase": phase,
                 "intent": String((raw["intent"] as? String ?? "").prefix(240)),
                 "interstitialNote": String((raw["interstitialNote"] as? String ?? "").prefix(400)),
@@ -1350,16 +1415,26 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
                 "awayDurationMinutes": min(1440, max(0, (raw["awayDurationMinutes"] as? NSNumber)?.intValue ?? 5)),
                 "awayFrozenElapsed": min(86400, max(0, (raw["awayFrozenElapsed"] as? NSNumber)?.intValue ?? 0)),
                 "companionOut": raw["companionOut"] as? Bool ?? false,
+                "freeActiveStreakSeconds": min(86400, max(0, (raw["freeActiveStreakSeconds"] as? NSNumber)?.intValue ?? 0)),
+                "foxSinceWaterSeconds": min(86400, max(0, (raw["foxSinceWaterSeconds"] as? NSNumber)?.intValue ?? 0)),
+                "foxWaterPromptActive": raw["foxWaterPromptActive"] as? Bool ?? false,
+                "foxWaterPromptSeconds": min(3600, max(0, (raw["foxWaterPromptSeconds"] as? NSNumber)?.intValue ?? 0)),
                 "lunchDoneToday": raw["lunchDoneToday"] as? Bool ?? false
             ]
+            if let beforeFree = raw["companionOutBeforeFree"] as? Bool {
+                sanitized["companionOutBeforeFree"] = beforeFree
+            }
             bridge.saveSessionState(sanitized)
 
         case "companionSync":
-            let rawMood = body["mood"] as? String ?? "focus"
-            let mood = LocalWebViewGuard.allowedMoods.contains(rawMood) ? rawMood : "focus"
+            let species = LocalWebViewGuard.sanitizedSpecies(body["species"])
+            let fallbackMood = species == "fox" ? "chill" : "focus"
+            let rawMood = body["mood"] as? String ?? fallbackMood
+            let mood = LocalWebViewGuard.allowedMoods.contains(rawMood) ? rawMood : fallbackMood
             let phase = LocalWebViewGuard.sanitizedCompanionPhase(body["phase"], fallback: activePhase)
             let timerText = String((body["timer"] as? String ?? "Zzz").prefix(32))
-            companion.sync(mood: mood, phase: phase, timerText: timerText, language: config.language)
+            let drinkSeq = max(0, (body["drinkSeq"] as? NSNumber)?.intValue ?? 0)
+            companion.sync(species: species, mood: mood, phase: phase, timerText: timerText, language: config.language, drinkSeq: drinkSeq)
 
         default:
             break

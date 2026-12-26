@@ -4,9 +4,10 @@
   const hoverPill = document.getElementById("hover-pill");
   const resetCornerBtn = document.getElementById("reset-corner-btn");
   const dockBtn = document.getElementById("dock-btn");
-  const sprite = window.BreakGuardianBunny.mount(slot);
   const i18n = window.BreakGuardianI18N;
 
+  let species = "bunny";
+  let sprite = window.BreakGuardianBunny.mount(slot);
   let hostMood = "focus";
   let hostPhase = "focus";
   let hostLang = "en";
@@ -14,11 +15,124 @@
   let isHovering = false;
   let isNear = false;
 
+  // Fox-only local one-shot state (pet / drinking)
+  let foxActionMood = null;
+  let foxActionToken = 0;
+  let foxActionGuardTimer = null;
+  let lastDrinkSeq = 0;
+  let pendingFoxDrinkClick = false;
+  let pendingFoxDrinkTimer = null;
+
+  function postCompanion(payload) {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.companion) {
+      window.webkit.messageHandlers.companion.postMessage(payload);
+    }
+  }
+
+  function clearFoxAction() {
+    foxActionToken += 1;
+    if (foxActionGuardTimer) {
+      clearTimeout(foxActionGuardTimer);
+      foxActionGuardTimer = null;
+    }
+    foxActionMood = null;
+    pendingFoxDrinkClick = false;
+    if (pendingFoxDrinkTimer) {
+      clearTimeout(pendingFoxDrinkTimer);
+      pendingFoxDrinkTimer = null;
+    }
+  }
+
+  function applyTooltips() {
+    if (!i18n) return;
+    if (species === "fox") {
+      const btnKey = hostMood === "water" ? "companionFoxWaterTitle" : "companionFoxBtnTitle";
+      dockBtn.setAttribute("title", i18n.t(hostLang, btnKey));
+      if (resetCornerBtn) {
+        resetCornerBtn.setAttribute("title", i18n.t(hostLang, "companionResetTitle"));
+        resetCornerBtn.setAttribute("aria-label", i18n.t(hostLang, "companionFoxResetAria"));
+      }
+      return;
+    }
+    dockBtn.setAttribute("title", i18n.t(hostLang, "companionBtnTitle"));
+    if (resetCornerBtn) {
+      resetCornerBtn.setAttribute("title", i18n.t(hostLang, "companionResetTitle"));
+      resetCornerBtn.setAttribute("aria-label", i18n.t(hostLang, "companionResetAria"));
+    }
+  }
+
+  function setSpecies(nextSpecies, initialMood) {
+    const norm = (nextSpecies === "fox" && window.BreakGuardianFox) ? "fox" : "bunny";
+    if (norm === species) return;
+
+    if (species === "fox" && window.BreakGuardianFox && typeof window.BreakGuardianFox.unmount === "function") {
+      window.BreakGuardianFox.unmount(sprite);
+    } else if (window.BreakGuardianBunny && typeof window.BreakGuardianBunny.unmount === "function") {
+      window.BreakGuardianBunny.unmount(sprite);
+    }
+    clearFoxAction();
+
+    species = norm;
+    stage.setAttribute("data-species", species);
+    if (species === "fox") {
+      sprite = window.BreakGuardianFox.mount(slot, initialMood || "chill");
+    } else {
+      sprite = window.BreakGuardianBunny.mount(slot);
+    }
+    applyTooltips();
+  }
+
   function applyMood() {
+    stage.setAttribute("data-state", hostPhase);
+    stage.setAttribute("data-species", species);
+    if (species === "fox") {
+      if (foxActionMood) {
+        applyTooltips();
+        return;
+      }
+      // Proximity (100px) and hover NEVER switch the fox to listening
+      window.BreakGuardianFox.setMood(sprite, hostMood || "chill", false, null);
+      applyTooltips();
+      return;
+    }
     const keepMood = hostMood === "drink" || hostMood === "happy";
     const effectiveMood = (!keepMood && (isHovering || isNear)) ? "listening" : hostMood;
-    stage.setAttribute("data-state", hostPhase);
     window.BreakGuardianBunny.setMood(sprite, effectiveMood);
+    applyTooltips();
+  }
+
+  function triggerFoxOneShot(mood) {
+    if (species !== "fox" || !window.BreakGuardianFox) return;
+    foxActionToken += 1;
+    const myToken = foxActionToken;
+    foxActionMood = mood;
+    if (foxActionGuardTimer) clearTimeout(foxActionGuardTimer);
+
+    const finish = () => {
+      if (foxActionToken !== myToken) return;
+      if (foxActionGuardTimer) {
+        clearTimeout(foxActionGuardTimer);
+        foxActionGuardTimer = null;
+      }
+      const finishedMood = foxActionMood;
+      foxActionMood = null;
+      if (finishedMood === "drinking") {
+        pendingFoxDrinkClick = false;
+        if (pendingFoxDrinkTimer) {
+          clearTimeout(pendingFoxDrinkTimer);
+          pendingFoxDrinkTimer = null;
+        }
+        postCompanion({ type: "foxDrinkDone", drinkSeq: lastDrinkSeq });
+        if (hostMood === "drinking") {
+          hostMood = "chill";
+        }
+      }
+      applyMood();
+    };
+
+    foxActionGuardTimer = setTimeout(finish, 4500);
+    window.BreakGuardianFox.setMood(sprite, mood, true, finish);
+    applyTooltips();
   }
 
   function applyLanguage() {
@@ -28,8 +142,10 @@
     } else {
       hoverPill.textContent = lastTimer;
     }
+    applyTooltips();
   }
 
+  stage.setAttribute("data-species", species);
   applyMood();
   applyLanguage();
 
@@ -42,12 +158,6 @@
     stage.classList.remove("is-hovering");
     applyMood();
   });
-
-  function postCompanion(payload) {
-    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.companion) {
-      window.webkit.messageHandlers.companion.postMessage(payload);
-    }
-  }
 
   let dragState = null;
   let suppressNextClick = false;
@@ -98,6 +208,25 @@
       suppressNextClick = false;
       return;
     }
+    if (species === "fox") {
+      if (foxActionMood === "drinking" || pendingFoxDrinkClick) {
+        return;
+      }
+      if (hostMood === "water") {
+        pendingFoxDrinkClick = true;
+        if (pendingFoxDrinkTimer) clearTimeout(pendingFoxDrinkTimer);
+        pendingFoxDrinkTimer = setTimeout(() => {
+          pendingFoxDrinkClick = false;
+          pendingFoxDrinkTimer = null;
+        }, 2500);
+        hostMood = "drinking";
+        triggerFoxOneShot("drinking");
+        postCompanion({ type: "foxDrink" });
+        return;
+      }
+      triggerFoxOneShot("pet");
+      return;
+    }
     postCompanion({ type: "dockBack" });
   });
 
@@ -122,6 +251,19 @@
           i18n.applyStatic(hostLang);
         }
       }
+
+      const incomingSpecies = payload.species === "fox"
+        ? "fox"
+        : (payload.species === "bunny" ? "bunny" : species);
+      const speciesChanged = incomingSpecies !== species;
+      if (speciesChanged) {
+        const initialMood = (typeof payload.mood === "string" && payload.mood)
+          ? payload.mood
+          : (incomingSpecies === "fox" ? "chill" : "focus");
+        hostMood = initialMood;
+        setSpecies(incomingSpecies, initialMood);
+      }
+
       if (typeof payload.timer === "string" && payload.timer) {
         lastTimer = payload.timer;
         hoverPill.textContent = i18n
@@ -135,9 +277,47 @@
         hostPhase = payload.mood;
         stage.setAttribute("data-state", hostPhase);
       }
-      if (typeof payload.mood === "string" && payload.mood && payload.mood !== hostMood) {
+
+      const incomingDrinkSeq = typeof payload.drinkSeq === "number" ? payload.drinkSeq : lastDrinkSeq;
+      if (species === "fox") {
+        if (payload.mood === "drinking") {
+          const isNewDrink = incomingDrinkSeq > lastDrinkSeq;
+          if (isNewDrink) lastDrinkSeq = incomingDrinkSeq;
+          hostMood = "drinking";
+          if (pendingFoxDrinkClick) {
+            pendingFoxDrinkClick = false;
+            if (pendingFoxDrinkTimer) {
+              clearTimeout(pendingFoxDrinkTimer);
+              pendingFoxDrinkTimer = null;
+            }
+            applyTooltips();
+            return;
+          }
+          if (isNewDrink || foxActionMood !== "drinking") {
+            triggerFoxOneShot("drinking");
+            return;
+          }
+          applyTooltips();
+          return;
+        }
+        if (incomingDrinkSeq > lastDrinkSeq) lastDrinkSeq = incomingDrinkSeq;
+        if (typeof payload.mood === "string" && payload.mood) {
+          const moodChanged = payload.mood !== hostMood || speciesChanged;
+          hostMood = payload.mood;
+          if (moodChanged || !foxActionMood) {
+            applyMood();
+            return;
+          }
+        }
+        applyTooltips();
+        return;
+      }
+
+      if (typeof payload.mood === "string" && payload.mood && (payload.mood !== hostMood || speciesChanged)) {
         hostMood = payload.mood;
         applyMood();
+      } else {
+        applyTooltips();
       }
     },
     setProximity(near, hovering) {
@@ -146,6 +326,13 @@
         isHovering = Boolean(hovering);
         stage.classList.toggle("is-hovering", isHovering);
       }
+      applyMood();
+    },
+    resetLocalActions() {
+      clearFoxAction();
+      isHovering = false;
+      isNear = false;
+      stage.classList.remove("is-hovering");
       applyMood();
     }
   };

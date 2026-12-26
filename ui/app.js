@@ -121,9 +121,13 @@
     expanded: false,
     hovering: false,
     companionOut: false,
+    companionOutBeforeFree: null,
+    lastLocalCompanionAt: 0,
     drinkingUntil: 0,
+    drinkSeq: 0,
     happyUntil: 0,
     lastLocalWaterAt: 0,
+    lastDrinkTimestampMs: 0,
     lastLocalMusicAt: 0,
     lastLocalLunchAt: 0,
 
@@ -146,8 +150,8 @@
     notchWidth: 0,
     notchHeight: 0,
     updateStatus: {
-      currentVersion: "2.7.1",
-      latestVersion: "2.7.1",
+      currentVersion: "2.8.0",
+      latestVersion: "2.8.0",
       updateAvailable: false,
       state: "idle",
       message: ""
@@ -188,6 +192,15 @@
     completedSeconds: 0,
     completedFromFree: false,
     pendingLunchFromFocus: false,
+
+    freeIdleSeconds: 0,
+    freeSleepIdleSeconds: 300,
+    freeActiveStreakSeconds: 0,
+    foxSinceWaterSeconds: 0,
+    foxWaterPromptActive: false,
+    foxWaterPromptSeconds: 0,
+    lastFreeTickMs: 0,
+    lastFreeStartAt: 0,
 
     awayWorkedMinutes: 0,
     awayDurationMinutes: 5,
@@ -339,7 +352,39 @@
   }
 
   const TIRED_THRESHOLD_SECONDS = 90 * 60;
+  const FOX_TIRED_THRESHOLD_SECONDS = 115 * 60;
+  const FOX_WATER_INTERVAL_SECONDS = 50 * 60;
+  const FOX_WATER_TIMEOUT_SECONDS = 10 * 60;
+  const FOX_DRINK_MS = 2700;
+  const BUNNY_DRINK_MS = 4800;
   const REST_RESET_SECONDS = 180;
+
+  function computeVisualState() {
+    if (state.inMeeting && ["focus", "free", "stretch", "overtime"].includes(state.phase)) {
+      return "meeting";
+    }
+    if (state.phase === "pause" && state.pauseElapsedSeconds >= 180) {
+      return "pause_ready";
+    }
+    return state.phase;
+  }
+
+  function currentCompanionSpecies() {
+    return state.phase === "free" ? "fox" : "bunny";
+  }
+
+  function currentFoxMood() {
+    const now = Date.now();
+    if (now < state.drinkingUntil) return "drinking";
+    if (state.inMeeting) return "meeting";
+    if (!state.craftModeForBlock && state.freeIdleSeconds >= state.freeSleepIdleSeconds) {
+      return "sleep";
+    }
+    if (state.foxWaterPromptActive) return "water";
+    if (state.freeActiveStreakSeconds >= FOX_TIRED_THRESHOLD_SECONDS) return "tired";
+    if (state.freeActiveStreakSeconds >= TIRED_THRESHOLD_SECONDS) return "impatient";
+    return "chill";
+  }
 
   function currentBunnyMood({ ignoreHover = false } = {}) {
     const now = Date.now();
@@ -353,7 +398,7 @@
       return state.pauseElapsedSeconds >= 180 ? "pause_ready" : "pause";
     }
     if (state.phase === "free") {
-      const isTired = (state.focusSecondsSinceBreak + state.elapsedSeconds) >= TIRED_THRESHOLD_SECONDS;
+      const isTired = state.freeActiveStreakSeconds >= TIRED_THRESHOLD_SECONDS;
       return isTired ? "free_tired" : "free";
     }
     if (state.phase === "focus" || state.phase === "overtime") {
@@ -362,6 +407,10 @@
       return state.phase === "overtime" ? "overtime_tired" : "tired";
     }
     return state.phase; // stretch | away | lunch
+  }
+
+  function currentCompanionMood() {
+    return state.phase === "free" ? currentFoxMood() : currentBunnyMood({ ignoreHover: true });
   }
 
   const i18n = window.BreakGuardianI18N;
@@ -487,24 +536,23 @@
     pillView.setAttribute("aria-expanded", String(state.expanded));
     cardView.setAttribute("aria-hidden", String(!state.expanded));
 
-    let visualState = state.phase;
-    if (state.inMeeting && ["focus", "free", "stretch", "overtime"].includes(state.phase)) {
-      visualState = "meeting";
-    } else if (state.phase === "pause" && state.pauseElapsedSeconds >= 180) {
-      visualState = "pause_ready";
-    }
+    const visualState = computeVisualState();
     root.setAttribute("data-state", visualState);
 
     const mood = currentBunnyMood();
     window.BreakGuardianBunny.setMood(pillBunny, mood);
     window.BreakGuardianBunny.setMood(cardBunny, mood);
 
-    pillBunnySlot.classList.toggle("is-hidden", state.companionOut);
-    pillBurrowImg.classList.toggle("is-hidden", !state.companionOut);
-    cardBunnySlot.classList.toggle("is-hidden", state.companionOut);
-    cardBurrowSlot.classList.toggle("is-hidden", !state.companionOut);
+    const isFree = state.phase === "free";
+    const showBurrow = state.companionOut || isFree;
+    pillBunnySlot.classList.toggle("is-hidden", showBurrow);
+    pillBurrowImg.classList.toggle("is-hidden", !showBurrow);
+    cardBunnySlot.classList.toggle("is-hidden", showBurrow);
+    cardBurrowSlot.classList.toggle("is-hidden", !showBurrow);
     cardBunnyBtn.classList.toggle("is-burrow", state.companionOut);
-    const bunnyBtnLabel = state.companionOut ? tr("bunnyRecallTitle") : tr("bunnyPopOutTitle");
+    const bunnyBtnLabel = isFree
+      ? (state.companionOut ? tr("foxHideTitle") : tr("foxShowTitle"))
+      : (state.companionOut ? tr("bunnyRecallTitle") : tr("bunnyPopOutTitle"));
     cardBunnyBtn.setAttribute("title", bunnyBtnLabel);
     cardBunnyBtn.setAttribute("aria-label", bunnyBtnLabel);
 
@@ -518,7 +566,7 @@
       const showFooterUpdate = hasUpdate && !state.settingsOpen;
       btnFooterUpdate.classList.toggle("is-hidden", !showFooterUpdate);
       if (showFooterUpdate && footerUpdateLabel) {
-        const latVer = state.updateStatus.latestVersion || state.updateStatus.currentVersion || "2.7.1";
+        const latVer = state.updateStatus.latestVersion || state.updateStatus.currentVersion || "2.8.0";
         footerUpdateLabel.textContent = tr("footerUpdatePill", { ver: latVer });
       }
     }
@@ -624,7 +672,7 @@
 
       settingsUpdateRow.classList.toggle("is-hidden", state.isSetupMode);
       const upd = state.updateStatus || {};
-      const curVer = upd.currentVersion || "2.7.1";
+      const curVer = upd.currentVersion || "2.8.0";
       const latVer = upd.latestVersion || curVer;
       if (upd.state === "installing") {
         setUpdateStatus.textContent = tr("updateAvailableText", { ver: latVer, cur: curVer });
@@ -660,7 +708,7 @@
     } else if (state.phase === "sleep") {
       applyIdleModeCopy();
       if (workModeRow) {
-        workModeRow.classList.toggle("is-hidden", state.idleChoiceMode !== "focus");
+        workModeRow.classList.toggle("is-hidden", state.idleChoiceMode === "pause");
       }
       if (state.idleChoiceMode === "pause") {
         cardStateBadge.textContent = tr("badgeSleepPause");
@@ -676,9 +724,21 @@
       cardStateBadge.textContent = tr("badgeStillThere");
       cardSubtitle.textContent = tr("subStillThere", { sec: state.stillThereRemainingSeconds });
     } else if (state.phase === "free") {
-      const isFreeTired = (state.focusSecondsSinceBreak + state.elapsedSeconds) >= TIRED_THRESHOLD_SECONDS;
-      cardStateBadge.textContent = state.inMeeting ? tr("badgeFreeMic") : tr("badgeFree");
-      cardSubtitle.textContent = isFreeTired ? tr("subFreeTired") : tr("subSleepFree");
+      const foxMood = currentFoxMood();
+      cardStateBadge.textContent = state.inMeeting
+        ? tr("badgeFreeMic")
+        : (state.craftModeForBlock ? tr("badgeFreeCraft") : tr("badgeFree"));
+      if (foxMood === "sleep") {
+        cardSubtitle.textContent = tr("subFreeSleep");
+      } else if (foxMood === "water") {
+        cardSubtitle.textContent = tr("subFreeWater");
+      } else if (foxMood === "tired") {
+        cardSubtitle.textContent = tr("subFreeTired");
+      } else if (foxMood === "impatient") {
+        cardSubtitle.textContent = tr("subFreeImpatient");
+      } else {
+        cardSubtitle.textContent = tr("subSleepFree");
+      }
     } else if (state.phase === "focus") {
       cardStateBadge.textContent = state.inMeeting
         ? tr("badgeFocusMic")
@@ -687,13 +747,6 @@
     } else if (state.phase === "stretch") {
       cardStateBadge.textContent = tr("badgeStretch");
       cardSubtitle.textContent = tr("subStretch");
-    } else if (state.phase === "free") {
-      const elapsedPill = formatElapsedPill(state.elapsedSeconds);
-      if (state.hasNotch) {
-        pillText.textContent = elapsedPill;
-      } else {
-        pillText.textContent = state.inMeeting ? `${tr("pillMicPrefix")}${elapsedPill}` : elapsedPill;
-      }
     } else if (state.phase === "overtime") {
       const overSec = Math.max(0, state.elapsedSeconds - state.targetSeconds);
       cardStateBadge.textContent = tr("badgeOvertime");
@@ -761,8 +814,16 @@
     }
 
     if (state.companionOut) {
-      const companionMood = currentBunnyMood({ ignoreHover: true });
-      sendToHost({ type: "companionSync", mood: companionMood, phase: visualState, timer: pillText.textContent });
+      const species = currentCompanionSpecies();
+      const companionMood = currentCompanionMood();
+      sendToHost({
+        type: "companionSync",
+        species,
+        mood: companionMood,
+        phase: visualState,
+        timer: pillText.textContent,
+        drinkSeq: state.drinkSeq
+      });
     }
     syncWindowSize();
     persistSessionState();
@@ -794,6 +855,11 @@
       awayDurationMinutes: state.awayDurationMinutes,
       awayFrozenElapsed: state.awayFrozenElapsed,
       companionOut: Boolean(state.companionOut),
+      companionOutBeforeFree: state.companionOutBeforeFree === null ? null : Boolean(state.companionOutBeforeFree),
+      freeActiveStreakSeconds: state.freeActiveStreakSeconds,
+      foxSinceWaterSeconds: state.foxSinceWaterSeconds,
+      foxWaterPromptActive: Boolean(state.foxWaterPromptActive),
+      foxWaterPromptSeconds: state.foxWaterPromptSeconds,
       lunchDoneToday: Boolean(state.lunchDoneToday)
     };
   }
@@ -822,13 +888,50 @@
   }
 
   function triggerDrink() {
+    const now = Date.now();
     state.waterCount += 1;
-    state.lastLocalWaterAt = Date.now();
-    state.drinkingUntil = Date.now() + 4800;
+    state.drinkSeq += 1;
+    state.lastLocalWaterAt = now;
+    state.lastDrinkTimestampMs = now;
+    state.foxWaterPromptActive = false;
+    state.foxWaterPromptSeconds = 0;
+    state.foxSinceWaterSeconds = 0;
+    const durationMs = state.phase === "free" ? FOX_DRINK_MS : BUNNY_DRINK_MS;
+    state.drinkingUntil = now + durationMs;
     sendToHost({ type: "drink", count: state.waterCount });
     render();
     clearTimeout(drinkRenderTimer);
-    drinkRenderTimer = setTimeout(render, 4850);
+    drinkRenderTimer = setTimeout(() => {
+      if (Date.now() >= state.drinkingUntil) {
+        state.drinkingUntil = 0;
+      }
+      render();
+    }, durationMs + 50);
+  }
+
+  function restoreCompanionAfterFree() {
+    const restoreOut = Boolean(state.companionOutBeforeFree);
+    state.companionOutBeforeFree = null;
+    state.freeIdleSeconds = 0;
+    state.foxWaterPromptActive = false;
+    state.foxWaterPromptSeconds = 0;
+    state.companionOut = restoreOut;
+    state.lastLocalCompanionAt = Date.now();
+    if (restoreOut) {
+      const mood = currentBunnyMood({ ignoreHover: true });
+      const phase = computeVisualState();
+      sendToHost({
+        type: "toggleCompanion",
+        out: true,
+        species: "bunny",
+        mood,
+        phase,
+        timer: pillText.textContent,
+        drinkSeq: state.drinkSeq
+      });
+    } else {
+      sendToHost({ type: "toggleCompanion", out: false, species: "bunny" });
+    }
   }
 
   function startFocusBlock() {
@@ -877,17 +980,40 @@
     }
     state.sleepEnteredAtMs = 0;
 
+    const now = Date.now();
     state.targetSeconds = 0;
     state.elapsedSeconds = 0;
-    state.blockStartMs = Date.now();
+    state.blockStartMs = now;
+    state.lastFreeTickMs = now;
+    state.lastFreeStartAt = now;
     state.stretchSignaled = false;
     state.landingSignaled = false;
     state.pendingLunchFromFocus = false;
     state.completedFromFree = false;
     state.pinnedByRecovery = false;
     clearStillThereState();
-    state.craftModeForBlock = true;
+    state.craftModeForBlock = state.workMode === "offline";
     state.happyUntil = 0;
+    state.freeIdleSeconds = 0;
+    state.freeActiveStreakSeconds = Math.max(0, state.focusSecondsSinceBreak);
+    state.foxWaterPromptActive = false;
+    state.foxWaterPromptSeconds = 0;
+
+    if (state.lastDrinkTimestampMs > 0) {
+      const sinceLastSec = Math.floor((now - state.lastDrinkTimestampMs) / 1000);
+      state.foxSinceWaterSeconds = (sinceLastSec >= 0 && sinceLastSec < FOX_WATER_INTERVAL_SECONDS)
+        ? sinceLastSec
+        : 0;
+    } else {
+      state.foxSinceWaterSeconds = 0;
+    }
+
+    if (state.companionOutBeforeFree === null) {
+      state.companionOutBeforeFree = Boolean(state.companionOut);
+    }
+    state.companionOut = true;
+    state.lastLocalCompanionAt = now;
+
     state.phase = "free";
     state.expanded = false;
 
@@ -895,12 +1021,22 @@
     const useMusic = Boolean(state.hasMusicApp && state.musicEnabled);
     if (useMusic) {
       state.musicPlaying = true;
-      state.lastLocalMusicAt = Date.now();
+      state.lastLocalMusicAt = now;
     }
     sendToHost({
       type: "startFree",
       intent,
-      musicEnabled: useMusic
+      musicEnabled: useMusic,
+      craftMode: state.craftModeForBlock
+    });
+    sendToHost({
+      type: "toggleCompanion",
+      out: true,
+      species: "fox",
+      mood: currentFoxMood(),
+      phase: computeVisualState(),
+      timer: "00:00",
+      drinkSeq: state.drinkSeq
     });
     render();
   }
@@ -939,7 +1075,12 @@
     clearStillThereState();
     state.craftModeForBlock = false;
     state.completedFromFree = wasFree;
-    state.completedSeconds = Math.max(0, state.elapsedSeconds);
+    if (wasFree) {
+      state.focusSecondsSinceBreak = state.freeActiveStreakSeconds;
+      state.completedSeconds = 0;
+    } else {
+      state.completedSeconds = Math.max(0, state.elapsedSeconds);
+    }
     state.completedMinutes = Math.max(1, Math.round(state.elapsedSeconds / 60));
     const overMin = wasFree ? 0 : Math.max(0, Math.floor((state.elapsedSeconds - state.targetSeconds) / 60));
     summaryDuration.textContent = overMin > 0
@@ -966,6 +1107,9 @@
 
     state.phase = "interstitial";
     state.expanded = true;
+    if (wasFree) {
+      restoreCompanionAfterFree();
+    }
     render();
   }
 
@@ -1175,11 +1319,19 @@
 
   cardBunnyBtn.addEventListener("click", () => {
     state.companionOut = !state.companionOut;
-    const mood = currentBunnyMood({ ignoreHover: true });
-    const phase = (state.inMeeting && ["focus", "free", "stretch", "overtime"].includes(state.phase))
-      ? "meeting"
-      : state.phase;
-    sendToHost({ type: "toggleCompanion", out: state.companionOut, mood, phase, timer: pillText.textContent });
+    state.lastLocalCompanionAt = Date.now();
+    const species = currentCompanionSpecies();
+    const mood = currentCompanionMood();
+    const phase = computeVisualState();
+    sendToHost({
+      type: "toggleCompanion",
+      out: state.companionOut,
+      species,
+      mood,
+      phase,
+      timer: pillText.textContent,
+      drinkSeq: state.drinkSeq
+    });
     render();
   });
 
@@ -1263,8 +1415,9 @@
 
   document.getElementById("btn-cancel-block").addEventListener("click", () => {
     if (!["focus", "free", "stretch", "overtime"].includes(state.phase)) return;
-    if (state.phase === "free") {
-      state.focusSecondsSinceBreak += Math.max(0, state.elapsedSeconds);
+    const wasFree = state.phase === "free";
+    if (wasFree) {
+      state.focusSecondsSinceBreak = state.freeActiveStreakSeconds;
     }
     clearStillThereState();
     state.craftModeForBlock = false;
@@ -1273,6 +1426,9 @@
     state.phase = "sleep";
     state.sleepEnteredAtMs = Date.now();
     state.expanded = false;
+    if (wasFree) {
+      restoreCompanionAfterFree();
+    }
     render();
   });
 
@@ -1535,10 +1691,42 @@
     if (e.key === "Enter") document.getElementById("btn-away-save").click();
   });
 
-  // 1-second timer tick (Focus countdown, Free count-up, OR Pause count-up)
+  // 1-second timer tick (Focus countdown, Free count-up + fox life clocks, OR Pause count-up)
   setInterval(() => {
     if (state.phase === "free") {
-      state.elapsedSeconds = Math.max(0, Math.floor((Date.now() - state.blockStartMs) / 1000));
+      const now = Date.now();
+      const dtSec = state.lastFreeTickMs > 0 ? Math.max(0, Math.floor((now - state.lastFreeTickMs) / 1000)) : 0;
+      state.lastFreeTickMs = now;
+      state.elapsedSeconds = Math.max(0, Math.floor((now - state.blockStartMs) / 1000));
+
+      const canTrackIdle = !state.craftModeForBlock && !state.inMeeting;
+      const isFoxSleeping = canTrackIdle && state.freeIdleSeconds >= state.freeSleepIdleSeconds;
+
+      if (canTrackIdle && state.freeIdleSeconds >= REST_RESET_SECONDS) {
+        state.freeActiveStreakSeconds = 0;
+        state.focusSecondsSinceBreak = 0;
+        if (state.foxWaterPromptActive) {
+          state.foxWaterPromptActive = false;
+          state.foxWaterPromptSeconds = 0;
+        }
+      } else if (!isFoxSleeping && dtSec > 0) {
+        state.freeActiveStreakSeconds += dtSec;
+        state.foxSinceWaterSeconds += dtSec;
+      }
+
+      if (!isFoxSleeping && !state.inMeeting) {
+        if (!state.foxWaterPromptActive && state.foxSinceWaterSeconds >= FOX_WATER_INTERVAL_SECONDS) {
+          state.foxWaterPromptActive = true;
+          state.foxWaterPromptSeconds = 0;
+        } else if (state.foxWaterPromptActive && dtSec > 0) {
+          state.foxWaterPromptSeconds += dtSec;
+          if (state.foxWaterPromptSeconds >= FOX_WATER_TIMEOUT_SECONDS) {
+            state.foxWaterPromptActive = false;
+            state.foxWaterPromptSeconds = 0;
+            state.foxSinceWaterSeconds = 0;
+          }
+        }
+      }
       render();
       return;
     }
@@ -1601,6 +1789,14 @@
       if (typeof payload.waterCount === "number" && Date.now() - state.lastLocalWaterAt > 3000) {
         state.waterCount = payload.waterCount;
       }
+      if (typeof payload.lastDrinkTimestampMs === "number" && payload.lastDrinkTimestampMs > state.lastDrinkTimestampMs && Date.now() - state.lastLocalWaterAt > 3000) {
+        state.lastDrinkTimestampMs = payload.lastDrinkTimestampMs;
+        if (state.phase === "free") {
+          state.foxWaterPromptActive = false;
+          state.foxWaterPromptSeconds = 0;
+          state.foxSinceWaterSeconds = 0;
+        }
+      }
       if (typeof payload.musicEnabled === "boolean" && (state.idleChoiceMode === "focus" || state.idleChoiceMode === "free")) {
         state.musicEnabled = payload.musicEnabled;
         musicToggle.checked = payload.musicEnabled;
@@ -1629,8 +1825,22 @@
       if (typeof payload.preSignalMinutes === "number" && payload.preSignalMinutes > 0) {
         state.preSignalMinutes = payload.preSignalMinutes;
       }
-      if (typeof payload.companionOut === "boolean") state.companionOut = payload.companionOut;
+      if (typeof payload.companionOut === "boolean" && Date.now() - state.lastLocalCompanionAt > 2000) {
+        state.companionOut = payload.companionOut;
+      }
       if (typeof payload.inMeeting === "boolean") state.inMeeting = payload.inMeeting;
+      if (typeof payload.freeSleepIdleSeconds === "number" && payload.freeSleepIdleSeconds >= 30) {
+        state.freeSleepIdleSeconds = Math.floor(payload.freeSleepIdleSeconds);
+      }
+      if (typeof payload.freeIdleSeconds === "number" && state.phase === "free" && Date.now() - state.lastFreeStartAt > 2000) {
+        state.freeIdleSeconds = Math.max(0, Math.floor(payload.freeIdleSeconds));
+        if (!state.craftModeForBlock && !state.inMeeting && state.freeIdleSeconds >= REST_RESET_SECONDS) {
+          state.freeActiveStreakSeconds = 0;
+          state.focusSecondsSinceBreak = 0;
+          state.foxWaterPromptActive = false;
+          state.foxWaterPromptSeconds = 0;
+        }
+      }
       if (typeof payload.screenCount === "number") state.screenCount = Math.max(1, payload.screenCount);
       if (typeof payload.screenIndex === "number") state.screenIndex = Math.max(1, payload.screenIndex);
       if (typeof payload.screenLabel === "string") state.screenLabel = payload.screenLabel;
@@ -1678,6 +1888,15 @@
       const now = Date.now();
       if (["focus", "free", "stretch", "overtime"].includes(state.phase)) {
         state.blockStartMs = Math.min(now, state.blockStartMs + sleptMs);
+        if (state.phase === "free") {
+          state.lastFreeTickMs = now;
+          if (sleptSeconds >= REST_RESET_SECONDS) {
+            state.freeActiveStreakSeconds = 0;
+            state.focusSecondsSinceBreak = 0;
+            state.foxWaterPromptActive = false;
+            state.foxWaterPromptSeconds = 0;
+          }
+        }
       } else if (state.phase === "pause") {
         state.pauseStartMs = Math.min(now, state.pauseStartMs + sleptMs);
       } else if (state.phase === "sleep" && sleptSeconds >= REST_RESET_SECONDS) {
@@ -1755,6 +1974,17 @@
     },
     setCompanionOut(out) {
       state.companionOut = Boolean(out);
+      state.lastLocalCompanionAt = Date.now();
+      render();
+    },
+    triggerWaterFromCompanion() {
+      triggerDrink();
+    },
+    notifyFoxDrinkDone(seq) {
+      if (state.phase !== "free") return;
+      if (typeof seq === "number" && seq > 0 && seq !== state.drinkSeq) return;
+      state.drinkingUntil = 0;
+      clearTimeout(drinkRenderTimer);
       render();
     },
     showMusicWarmupHint(appName) {
@@ -1804,6 +2034,21 @@
       if (typeof snap.awayDurationMinutes === "number") state.awayDurationMinutes = snap.awayDurationMinutes;
       if (typeof snap.awayFrozenElapsed === "number") state.awayFrozenElapsed = snap.awayFrozenElapsed;
       if (typeof snap.companionOut === "boolean") state.companionOut = snap.companionOut;
+      if (typeof snap.companionOutBeforeFree === "boolean") {
+        state.companionOutBeforeFree = snap.companionOutBeforeFree;
+      } else {
+        state.companionOutBeforeFree = null;
+      }
+      if (typeof snap.freeActiveStreakSeconds === "number" && snap.freeActiveStreakSeconds >= 0) {
+        state.freeActiveStreakSeconds = snap.freeActiveStreakSeconds;
+      }
+      if (typeof snap.foxSinceWaterSeconds === "number" && snap.foxSinceWaterSeconds >= 0) {
+        state.foxSinceWaterSeconds = snap.foxSinceWaterSeconds;
+      }
+      if (typeof snap.foxWaterPromptActive === "boolean") state.foxWaterPromptActive = snap.foxWaterPromptActive;
+      if (typeof snap.foxWaterPromptSeconds === "number" && snap.foxWaterPromptSeconds >= 0) {
+        state.foxWaterPromptSeconds = snap.foxWaterPromptSeconds;
+      }
       if (typeof snap.lunchDoneToday === "boolean" && snap.lunchDoneToday) state.lunchDoneToday = true;
 
       state.phase = nextPhase;
@@ -1816,7 +2061,10 @@
       if (state.phase === "free" && state.blockStartMs > 0) {
         state.elapsedSeconds = Math.max(0, Math.floor((Date.now() - state.blockStartMs) / 1000));
         state.targetSeconds = 0;
-        state.craftModeForBlock = true;
+        state.lastFreeTickMs = Date.now();
+        if (typeof snap.freeActiveStreakSeconds !== "number" && state.elapsedSeconds > 0) {
+          state.freeActiveStreakSeconds = state.focusSecondsSinceBreak + state.elapsedSeconds;
+        }
       } else if (["focus", "stretch", "overtime"].includes(state.phase) && state.blockStartMs > 0) {
         state.elapsedSeconds = Math.max(0, Math.floor((Date.now() - state.blockStartMs) / 1000));
         const rem = state.targetSeconds - state.elapsedSeconds;

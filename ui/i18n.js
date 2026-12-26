@@ -22,7 +22,7 @@
       musicQuickLabel: "Pause music",
       musicPlayLabel: "Play music",
       cancelTitle: "Cancel without logging",
-      freeSleepTitle: "End session and let bunny sleep without logging",
+      freeSleepTitle: "End session and tuck fox away without logging",
       cancelBtn: "Cancel",
       finishBtn: "Finish block",
       summaryHintDefault: "Block completed",
@@ -109,6 +109,8 @@
       pillMicPrefix: "Mic · ",
       bunnyRecallTitle: "Call bunny back into the notch",
       bunnyPopOutTitle: "Pop bunny out onto your desktop",
+      foxHideTitle: "Hide fox (e.g. screen sharing)",
+      foxShowTitle: "Show fox on your desktop",
       musicOpenTitle: "Open {app} to change music",
 
       badgeSleepPause: "Start a break",
@@ -119,8 +121,12 @@
       badgeFocusMic: "Focus · Mic active",
       badgeFocus: "Focusing",
       badgeFreeMic: "Companion · Mic active",
+      badgeFreeCraft: "Companion · Off-screen",
       badgeFree: "Companion · Free",
-      subFreeTired: "90 min+ without a break",
+      subFreeImpatient: "90 min+ — stretch break?",
+      subFreeTired: "115 min+ — time for a breather",
+      subFreeSleep: "Fox curled up resting",
+      subFreeWater: "Water bowl ready",
       badgeStretch: "Wind-down",
       subStretch: "Less than 5 min remaining",
       badgeOvertime: "Landing mode",
@@ -151,8 +157,11 @@
       companionPillDefault: "Zzz",
       companionPillTimer: "{timer}",
       companionBtnTitle: "Return to burrow (drag to move)",
+      companionFoxBtnTitle: "Pet the fox (drag to move)",
+      companionFoxWaterTitle: "Drink water (+1) · drag to move",
       companionResetTitle: "Reset to bottom-right",
-      companionResetAria: "Reset bunny to bottom-right corner"
+      companionResetAria: "Reset bunny to bottom-right corner",
+      companionFoxResetAria: "Reset fox to bottom-right corner"
     },
     fr: {
       openPillAria: "Ouvrir Break Guardian",
@@ -175,7 +184,7 @@
       musicQuickLabel: "Pause musique",
       musicPlayLabel: "Play musique",
       cancelTitle: "Annuler sans logger",
-      freeSleepTitle: "Couper et endormir le lapin sans logger",
+      freeSleepTitle: "Couper et rentrer le renard sans logger",
       cancelBtn: "Annuler",
       finishBtn: "J'ai fini",
       summaryHintDefault: "Bloc bouclé",
@@ -261,6 +270,8 @@
       pillMicPrefix: "Micro · ",
       bunnyRecallTitle: "Rappeler le lapin dans son terrier",
       bunnyPopOutTitle: "Sortir le lapin sur l'écran",
+      foxHideTitle: "Masquer le renard (ex. partage d'écran)",
+      foxShowTitle: "Réafficher le renard sur l'écran",
       musicOpenTitle: "Ouvrir {app} pour changer de playlist",
 
       badgeSleepPause: "Lancer une pause",
@@ -271,8 +282,12 @@
       badgeFocusMic: "Focus · Micro actif",
       badgeFocus: "Focus actif",
       badgeFreeMic: "Compagnon · Micro actif",
+      badgeFreeCraft: "Compagnon · Hors ordi",
       badgeFree: "Compagnon · Libre",
-      subFreeTired: "90 min+ sans pause",
+      subFreeImpatient: "90 min+ — on se dégourdit ?",
+      subFreeTired: "115 min+ — petite pause ?",
+      subFreeSleep: "Renard en boule…",
+      subFreeWater: "Un peu d'eau ?",
       badgeStretch: "Pré-atterrissage",
       subStretch: "Fin de bloc dans moins de 5 min",
       badgeOvertime: "Mode Atterrissage",
@@ -302,8 +317,11 @@
       companionPillDefault: "Zzz",
       companionPillTimer: "{timer}",
       companionBtnTitle: "Rentrer dans le terrier (glisser pour déplacer)",
+      companionFoxBtnTitle: "Caresser le renard (glisser pour déplacer)",
+      companionFoxWaterTitle: "Boire un verre (+1) · glisser pour déplacer",
       companionResetTitle: "Remettre en bas à droite",
-      companionResetAria: "Remettre le lapin en bas à droite"
+      companionResetAria: "Remettre le lapin en bas à droite",
+      companionFoxResetAria: "Remettre le renard en bas à droite"
     }
   };
 

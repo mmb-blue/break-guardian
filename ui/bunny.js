@@ -250,6 +250,14 @@
       startLoop(el, "sleep");
       return el;
     },
+    unmount(el) {
+      if (!el) return;
+      const state = instances.get(el);
+      if (!state) return;
+      clearTimers(state);
+      state.token += 1;
+      instances.delete(el);
+    },
     setMood(el, mood) {
       if (!el) return;
       el.setAttribute("data-mood", mood);

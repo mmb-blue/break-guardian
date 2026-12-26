@@ -22,10 +22,13 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
     private var lastNearState: Bool = false
     private var lastHoverState: Bool = false
     private var isLoaded: Bool = false
-    private var pendingSync: (mood: String, phase: String, timerText: String, language: String)?
+    private var showRevealToken: Int = 0
+    private var pendingSync: (species: String, mood: String, phase: String, timerText: String, language: String, drinkSeq: Int)?
     private var dragOffset: NSPoint?
     private(set) var hasCustomPosition: Bool = false
     var onDockRequested: (() -> Void)?
+    var onFoxDrinkRequested: (() -> Void)?
+    var onFoxDrinkDone: ((Int) -> Void)?
 
     private(set) var isVisible: Bool = false
     var panelWindow: NSWindow { panel }
@@ -79,7 +82,8 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
         }
     }
 
-    func show(onScreenIndex index: Int, mood: String, phase: String = "sleep", timerText: String, language: String = "en") {
+    func show(onScreenIndex index: Int, species: String = "bunny", mood: String, phase: String = "sleep", timerText: String, language: String = "en", drinkSeq: Int = 0) {
+        let wasVisible = isVisible
         currentScreenIndex = index
         let frameOffScreen = !NSScreen.screens.contains { $0.visibleFrame.intersects(panel.frame) }
         if !isVisible || frameOffScreen {
@@ -87,18 +91,31 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
         }
         positionAtCornerIfNeeded(force: !isVisible || frameOffScreen)
         isVisible = true
-        panel.orderFrontRegardless()
-        sync(mood: mood, phase: phase, timerText: timerText, language: language)
+        showRevealToken += 1
+        let token = showRevealToken
+        let reveal: () -> Void = { [weak self] in
+            guard let self = self, self.isVisible, self.showRevealToken == token else { return }
+            self.panel.orderFrontRegardless()
+        }
+        sync(species: species, mood: mood, phase: phase, timerText: timerText, language: language, drinkSeq: drinkSeq) {
+            DispatchQueue.main.async { reveal() }
+        }
+        if wasVisible || !isLoaded {
+            reveal()
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { reveal() }
+        }
         startProximityWatch()
     }
 
     func hide() {
         isVisible = false
+        showRevealToken += 1
         dragOffset = nil
         hasCustomPosition = false
         stopProximityWatch()
         DispatchQueue.main.async { [weak self] in
-            self?.webView.evaluateJavaScript("window.CompanionHost && window.CompanionHost.setProximity(false, false);", completionHandler: nil)
+            self?.webView.evaluateJavaScript("window.CompanionHost && window.CompanionHost.resetLocalActions && window.CompanionHost.resetLocalActions();", completionHandler: nil)
         }
         panel.orderOut(nil)
     }
@@ -188,19 +205,33 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
         return next
     }
 
-    func sync(mood: String, phase: String = "sleep", timerText: String, language: String = "en") {
-        guard isVisible else { return }
-        pendingSync = (mood, phase, timerText, language)
-        guard isLoaded else { return }
-        let payload: [String: Any] = ["mood": mood, "phase": phase, "timer": timerText, "language": language]
+    func sync(species: String = "bunny", mood: String, phase: String = "sleep", timerText: String, language: String = "en", drinkSeq: Int = 0, completion: (() -> Void)? = nil) {
+        guard isVisible else {
+            completion?()
+            return
+        }
+        pendingSync = (species, mood, phase, timerText, language, drinkSeq)
+        guard isLoaded else {
+            completion?()
+            return
+        }
+        let payload: [String: Any] = [
+            "species": species,
+            "mood": mood,
+            "phase": phase,
+            "timer": timerText,
+            "language": language,
+            "drinkSeq": drinkSeq
+        ]
         DispatchQueue.main.async { [weak self] in
             self?.webView.callAsyncJavaScript(
-                "window.CompanionHost && window.CompanionHost.sync(payload);",
+                "window.CompanionHost && window.CompanionHost.sync(payload); return await new Promise(r => requestAnimationFrame(() => r(true)));",
                 arguments: ["payload": payload],
                 in: nil,
-                in: .page,
-                completionHandler: nil
-            )
+                in: .page
+            ) { _ in
+                completion?()
+            }
         }
     }
 
@@ -225,7 +256,7 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isLoaded = true
         if let pending = pendingSync, isVisible {
-            sync(mood: pending.mood, phase: pending.phase, timerText: pending.timerText, language: pending.language)
+            sync(species: pending.species, mood: pending.mood, phase: pending.phase, timerText: pending.timerText, language: pending.language, drinkSeq: pending.drinkSeq)
         }
     }
 
@@ -240,6 +271,15 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
         case "dockBack":
             DispatchQueue.main.async { [weak self] in
                 self?.onDockRequested?()
+            }
+        case "foxDrink":
+            DispatchQueue.main.async { [weak self] in
+                self?.onFoxDrinkRequested?()
+            }
+        case "foxDrinkDone":
+            let seq = (body["drinkSeq"] as? NSNumber)?.intValue ?? 0
+            DispatchQueue.main.async { [weak self] in
+                self?.onFoxDrinkDone?(seq)
             }
         case "dragStart":
             DispatchQueue.main.async { [weak self] in

@@ -106,6 +106,8 @@ final class QARunner: NSObject, WKNavigationDelegate {
         assert(NSSound(named: NSSound.Name("Hero")) != nil, "macOS system sound 'Hero' should exist")
         let spriteURL = uiDir.appendingPathComponent("assets/bunny-sprites.png")
         assert(FileManager.default.fileExists(atPath: spriteURL.path), "bunny-sprites.png must exist")
+        let foxSpriteURL = uiDir.appendingPathComponent("assets/fox-sprites.png")
+        assert(FileManager.default.fileExists(atPath: foxSpriteURL.path), "fox-sprites.png must exist")
         let burrowURL = uiDir.appendingPathComponent("assets/burrow.png")
         assert(FileManager.default.fileExists(atPath: burrowURL.path), "burrow.png must exist")
 
@@ -289,17 +291,28 @@ final class QARunner: NSObject, WKNavigationDelegate {
         let stillOnIdle = eval("!document.getElementById('panel-idle').classList.contains('is-hidden')") as? Bool ?? false
         assert(stillOnIdle, "triggerLunch must NOT hijack open panel-idle")
         _ = eval("document.querySelector('[data-mode=\"free\"]').click();")
-        let freeWorkRowHidden = eval("document.getElementById('work-mode-row').classList.contains('is-hidden')") as? Bool ?? false
-        assert(freeWorkRowHidden, "Free companion mode must hide Off-screen toggle")
+        let freeWorkRowVisible = eval("!document.getElementById('work-mode-row').classList.contains('is-hidden')") as? Bool ?? false
+        assert(freeWorkRowVisible, "Free companion mode must keep Off-screen toggle available for silent-sleep opt-out")
         _ = eval("document.getElementById('btn-start').click();")
         _ = waitUntil(0.4) { self.recorder.last(of: "resize")?["expanded"] as? Bool == false }
         assert(recorder.count(of: "startFree") >= 1, "Starting Free mode must emit startFree")
+        let autoFoxToggle = recorder.last(of: "toggleCompanion")
+        assert((autoFoxToggle?["out"] as? Bool) == true && (autoFoxToggle?["species"] as? String) == "fox", "Starting Free mode must auto-pop out fox companion")
         _ = eval("window.BreakGuardianHost.openFromHost();")
         _ = waitUntil(0.4) { self.recorder.last(of: "resize")?["expanded"] as? Bool == true }
         let freeProgressHidden = eval("document.getElementById('active-progress-track').classList.contains('is-hidden')") as? Bool ?? false
         let freeSleepBtnTxt = eval("document.getElementById('btn-cancel-block').textContent") as? String
+        let freeBurrowShown = eval("!document.getElementById('card-burrow-slot').classList.contains('is-hidden') && document.getElementById('card-bunny-slot').classList.contains('is-hidden')") as? Bool ?? false
         assert(freeProgressHidden, "Free mode must hide progress bar")
         assert(freeSleepBtnTxt == "Passer en dodo", "Free mode secondary button must say 'Passer en dodo', got \(freeSleepBtnTxt ?? "nil")")
+        assert(freeBurrowShown, "Free mode card must show fixed burrow")
+        // Hide fox via burrow click (screen sharing): burrow MUST stay fixed (never bring back a bunny!)
+        recorder.clear()
+        _ = eval("document.getElementById('card-bunny-btn').click();")
+        assert(waitUntil(0.4) { self.recorder.count(of: "toggleCompanion") == 1 }, "Clicking burrow in Free mode must toggle fox visibility")
+        assert((recorder.last(of: "toggleCompanion")?["out"] as? Bool) == false && (recorder.last(of: "toggleCompanion")?["species"] as? String) == "fox", "Burrow click must hide fox")
+        let burrowStillFixed = eval("!document.getElementById('card-burrow-slot').classList.contains('is-hidden') && !document.getElementById('pill-burrow-img').classList.contains('is-hidden')") as? Bool ?? false
+        assert(burrowStillFixed, "Burrow must remain fixed in card & pill even when fox is hidden")
         _ = eval("document.getElementById('btn-finish').click();")
         let freeInterHint = eval("document.getElementById('summary-hint').textContent") as? String
         assert(freeInterHint == "Session libre", "Finishing Free mode must enter interstitial with 'Session libre', got \(freeInterHint ?? "nil")")
@@ -450,6 +463,70 @@ final class QARunner: NSObject, WKNavigationDelegate {
         let compLunchMood = eval("document.querySelector('#bunny-slot .bunny-sprite')?.getAttribute('data-mood')") as? String
         assert(compLunchMood == "lunch", "Companion must display lunch carrot mood, got \(compLunchMood ?? "nil")")
         snapshot("qa_6_companion_lunch.png")
+
+        // Test 6b: Fox Companion Mode (v2.8.0) — identical 88x88 size, zero CSS filters, naked at rest, hover-only bar, pet & water bowl click, no listening on proximity
+        _ = eval("document.querySelector('.hover-bar').style.transition = 'none'; document.getElementById('reset-corner-btn').style.transition = 'none';")
+        _ = eval("window.CompanionHost.sync({ species: 'fox', mood: 'chill', phase: 'free', timer: '12:34', language: 'fr' }); window.CompanionHost.setProximity(false, false);")
+        _ = waitUntil(0.18) { false }
+        let foxSpeciesAttr = eval("document.querySelector('.stage')?.getAttribute('data-species')") as? String
+        let foxSpriteExists = eval("Boolean(document.querySelector('#bunny-slot .fox-sprite')) && !document.querySelector('#bunny-slot .bunny-sprite')") as? Bool ?? false
+        let foxWidth = eval("document.querySelector('#bunny-slot .fox-sprite')?.getBoundingClientRect().width") as? Double ?? 0
+        let foxHeight = eval("document.querySelector('#bunny-slot .fox-sprite')?.getBoundingClientRect().height") as? Double ?? 0
+        let foxFilter = eval("getComputedStyle(document.querySelector('#bunny-slot .fox-sprite')).filter") as? String ?? ""
+        let foxIdleBarOpacity = eval("getComputedStyle(document.querySelector('.hover-bar')).opacity") as? String ?? "1"
+        assert(foxSpeciesAttr == "fox" && foxSpriteExists, "Fox companion must switch to .fox-sprite inside #bunny-slot")
+        assert(abs(foxWidth - 88.0) < 1.0 && abs(foxHeight - 88.0) < 1.0, "Fox must match bunny 88x88 size, got \(foxWidth)x\(foxHeight)")
+        assert(foxFilter == "none", "Fox sprite MUST have zero CSS tint/sepia/hue filters, got filter=\(foxFilter)")
+        assert(foxIdleBarOpacity == "0", "Fox must be naked at rest (hover-bar opacity 0), got \(foxIdleBarOpacity)")
+        snapshot("qa_18_fox_chill.png")
+
+        // Hover reveals [timer] [◉] while keeping fox mood strictly untouched (NO listening!)
+        _ = eval("window.CompanionHost.setProximity(true, true);")
+        _ = waitUntil(0.12) { false }
+        let foxHoverBarOpacity = eval("getComputedStyle(document.querySelector('.hover-bar')).opacity") as? String ?? "0"
+        let foxHoverMood = eval("document.querySelector('#bunny-slot .fox-sprite')?.getAttribute('data-mood')") as? String
+        let foxHoverResetWidth = eval("document.getElementById('reset-corner-btn').getBoundingClientRect().width") as? Double ?? 0
+        assert(foxHoverBarOpacity == "1" && foxHoverResetWidth >= 21.5, "Fox hover must reveal [timer] [◉], got opacity=\(foxHoverBarOpacity) width=\(foxHoverResetWidth)")
+        assert(foxHoverMood == "chill", "Fox hover MUST NOT switch to listening, got \(foxHoverMood ?? "nil")")
+        snapshot("qa_19_fox_hover.png")
+
+        // Proximity 100px without direct hover keeps fox naked and never switches to listening
+        _ = eval("window.CompanionHost.setProximity(true, false);")
+        _ = waitUntil(0.12) { false }
+        let foxNearBarOpacity = eval("getComputedStyle(document.querySelector('.hover-bar')).opacity") as? String ?? "1"
+        let foxNearMood = eval("document.querySelector('#bunny-slot .fox-sprite')?.getAttribute('data-mood')") as? String
+        assert(foxNearBarOpacity == "0" && foxNearMood == "chill", "Fox proximity must stay naked & chill, got bar=\(foxNearBarOpacity) mood=\(foxNearMood ?? "nil")")
+
+        // Click on fox in chill triggers pet (row 2) without dockBack
+        recorder.clear()
+        _ = eval("window.CompanionHost.setProximity(false, false); document.getElementById('dock-btn').click();")
+        _ = waitUntil(0.15) { false }
+        let foxPetMood = eval("document.querySelector('#bunny-slot .fox-sprite')?.getAttribute('data-mood')") as? String
+        let foxPetRow = eval("document.querySelector('#bunny-slot .fox-sprite')?.getAttribute('data-row')") as? String
+        assert(foxPetMood == "pet" && foxPetRow == "2", "Clicking fox must play pet (row 2), got mood=\(foxPetMood ?? "nil") row=\(foxPetRow ?? "nil")")
+        assert(recorder.count(of: "dockBack") == 0, "Clicking fox must NEVER emit dockBack")
+        snapshot("qa_20_fox_pet.png")
+
+        // Water bowl prompt (row 3 col 0) -> clicking fox emits foxDrink once & plays drinking
+        _ = eval("window.CompanionHost.resetLocalActions(); window.CompanionHost.sync({ species: 'fox', mood: 'water', phase: 'free', timer: '50:00', language: 'fr' });")
+        _ = waitUntil(0.15) { false }
+        let foxWaterRow = eval("document.querySelector('#bunny-slot .fox-sprite')?.getAttribute('data-row')") as? String
+        assert(foxWaterRow == "3", "Fox water bowl must display row 3, got \(foxWaterRow ?? "nil")")
+        snapshot("qa_21_fox_water.png")
+
+        recorder.clear()
+        _ = eval("document.getElementById('dock-btn').click();")
+        assert(waitUntil(0.4) { self.recorder.count(of: "foxDrink") == 1 }, "Clicking fox with water bowl must emit foxDrink")
+        let foxDrinkingMood = eval("document.querySelector('#bunny-slot .fox-sprite')?.getAttribute('data-mood')") as? String
+        assert(foxDrinkingMood == "drinking", "Clicking fox with water bowl must immediately play drinking, got \(foxDrinkingMood ?? "nil")")
+
+        // Curled silent sleep state (row 0)
+        _ = eval("window.CompanionHost.resetLocalActions(); window.CompanionHost.sync({ species: 'fox', mood: 'sleep', phase: 'free', timer: '55:00', language: 'fr' });")
+        _ = waitUntil(0.15) { false }
+        let foxSleepRow = eval("document.querySelector('#bunny-slot .fox-sprite')?.getAttribute('data-row')") as? String
+        assert(foxSleepRow == "0", "Fox silent sleep must display row 0, got \(foxSleepRow ?? "nil")")
+        snapshot("qa_22_fox_sleep.png")
+        _ = eval("document.querySelector('.hover-bar').style.transition = ''; document.getElementById('reset-corner-btn').style.transition = '';")
 
         // Test 7: First-launch Setup Wizard, Single-screen hiding, Settings gear & zero horizontal overflow
         loaded = false

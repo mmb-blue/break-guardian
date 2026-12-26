@@ -7,6 +7,7 @@ SNAP_DIR="${1:-$ROOT_DIR/tests/snapshots}"
 echo "1/4 JS syntax check..."
 node --check "$ROOT_DIR/ui/i18n.js"
 node --check "$ROOT_DIR/ui/bunny.js"
+node --check "$ROOT_DIR/ui/fox.js"
 node --check "$ROOT_DIR/ui/app.js"
 node --check "$ROOT_DIR/ui/companion.js"
 

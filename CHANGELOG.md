@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.8.0 — 2026-12-26
+
+### Added
+- **Little Fox companion in `Free · Buddy` (`Libre · Compagnon`) mode:** Starting Free/Companion mode now automatically pops out an animated quadruped fox (`ui/assets/fox-sprites.png`, `3×10` sheet + dedicated `ui/fox.js` engine) onto your desktop while locking the mossy burrow (`burrow.png`) in the notch and card (never recalling a rabbit). Pre-Free detached companion state (`companionOut`) is remembered and restored cleanly on exit (*Finish* / *Go to sleep*).
+- **Screen-share hide/show toggle:** Clicking the burrow in the expanded card (`#card-bunny-btn`) hides or re-shows the fox on the fly while Free mode keeps counting silently in the notch.
+- **Naked desktop fox & hover-only bar:** The fox sits cleanly on your desktop (`88×88 px`, zero CSS hue/sepia filters, native `1.0` brightness) with no permanent pill above it; hovering reveals the compact `[timer] [◉]` bar without interrupting animations (100 px proximity `listening` disabled for the fox).
+- **Direct fox interactions & Option-A hydration sync (`water_state.json`):** Click the fox to pet it (`pet`, `row 2`) or drag (`> 4 px`) to move it across monitors. Every `50 min` of active time, a silent pastel water bowl appears beside the fox (`water`, `row 3 col 0`, auto-dismissed after `10 min` if ignored); clicking the fox when the bowl is shown — or clicking `💧` in the notch/card — increments `+1` in `water_state.json` and plays the `~2.7 s` lapping callback (`drinking`).
+- **Autonomous fox life, break progression & silent macOS idle sleep:** Living `chill` state (grounded breathing, blinks, grooming `row 8`, floor stretch `row 9`, spontaneous solo star play `row 5`), joyful play bow (`impatient`, `row 6`) at **`90 min`** → seated nodding + startle (`tired`, `row 7`) at **`115 min`**, silent curl-up sleep (`sleep`, `row 0`) via native `CGEventSource` after `≥ 5 min` of inactivity (zero modal, chrono never freezes, opt-out via *Off-screen session*, real `≥ 3 min` break resets `90/115 min` fatigue, `~0.5 s` wake on return), and sober blink-only `meeting` presence whenever `CoreAudio` detects an active microphone.
+
 ## v2.7.1 — 2026-12-25
 
 ### Improved

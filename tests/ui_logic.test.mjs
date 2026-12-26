@@ -1332,13 +1332,28 @@ test("Single 50m block entering overtime switches bunny to tired once 90m withou
   assert.equal(seenRows.has("2") || seenRows.has("9"), true);
 });
 
-test("Free/Companion mode counts up with no alarms, runs in place, nods off at 90m, and supports sleep or finish-to-interstitial", () => {
+test("Free/Companion mode spawns fox, locks burrow, runs 50m water / 90m play-bow / 115m tired / 5m silent sleep, and restores companion on exit", () => {
   const posted = [];
   const intervals = [];
   let fakeNow = 1_700_000_000_000;
   const elements = new Map();
   const getEl = (id) => {
-    if (!elements.has(id)) elements.set(id, createFakeElement(id));
+    if (!elements.has(id)) {
+      const el = createFakeElement(id);
+      if (id === "offline-toggle") {
+        const origAdd = el.addEventListener.bind(el);
+        const changeListeners = [];
+        el.addEventListener = (evt, fn) => {
+          if (evt === "change") changeListeners.push(fn);
+          origAdd(evt, fn);
+        };
+        el.toggle = (val) => {
+          el.checked = Boolean(val);
+          changeListeners.forEach((fn) => fn());
+        };
+      }
+      elements.set(id, el);
+    }
     return elements.get(id);
   };
   const preset50 = createFakeElement("preset-50");
@@ -1386,26 +1401,50 @@ test("Free/Companion mode counts up with no alarms, runs in place, nods off at 9
 
   const tick1s = intervals.find((i) => i.ms === 1000).fn;
 
-  // Selecting Free mode hides Off-screen row & updates badge
+  // Selecting Free mode keeps Off-screen toggle available (for silent-sleep opt-out) & updates badge
   presetFree.click();
-  assert.equal(getEl("work-mode-row").classList.contains("is-hidden"), true);
+  assert.equal(getEl("work-mode-row").classList.contains("is-hidden"), false);
   assert.equal(getEl("card-state-badge").textContent, "Mode Compagnon");
   assert.equal(getEl("card-subtitle").textContent, "Chrono libre · zéro alarme");
 
-  // Starting Free mode emits startFree, hides progress bar, labels secondary button "Passer en dodo"
+  // Starting Free mode emits startFree + auto-pops fox out + locks burrow in notch & card
+  posted.length = 0;
   getEl("intent-input").value = "Hobonichi soirée";
   getEl("btn-start").click();
-  assert.equal(posted.some((m) => m.type === "startFree" && m.intent === "Hobonichi soirée"), true);
+  assert.equal(posted.some((m) => m.type === "startFree" && m.intent === "Hobonichi soirée" && m.craftMode === false), true);
+  const autoFoxOut = posted.find((m) => m.type === "toggleCompanion");
+  assert.ok(autoFoxOut && autoFoxOut.out === true && autoFoxOut.species === "fox" && autoFoxOut.mood === "chill");
   assert.equal(getEl("active-progress-track").classList.contains("is-hidden"), true);
   assert.equal(getEl("btn-cancel-block").textContent, "Passer en dodo");
-  assert.equal(pillSprite.getAttribute("data-mood"), "free");
+  assert.equal(getEl("pill-bunny-slot").classList.contains("is-hidden"), true);
+  assert.equal(getEl("pill-burrow-img").classList.contains("is-hidden"), false);
+  assert.equal(getEl("card-burrow-slot").classList.contains("is-hidden"), false);
+  assert.match(getEl("card-bunny-btn").getAttribute("title"), /Masquer le renard/);
 
-  // Count-up at 42m10s -> never triggers stretch/landing/stillThere
+  // Clicking burrow during Free mode hides fox on desktop WITHOUT bringing back a bunny in notch/card!
+  posted.length = 0;
+  getEl("card-bunny-btn").click();
+  const hideFoxMsg = posted.find((m) => m.type === "toggleCompanion");
+  assert.ok(hideFoxMsg && hideFoxMsg.out === false && hideFoxMsg.species === "fox");
+  assert.equal(getEl("pill-bunny-slot").classList.contains("is-hidden"), true);
+  assert.equal(getEl("pill-burrow-img").classList.contains("is-hidden"), false);
+  assert.equal(getEl("card-bunny-slot").classList.contains("is-hidden"), true);
+  assert.equal(getEl("card-burrow-slot").classList.contains("is-hidden"), false);
+  assert.match(getEl("card-bunny-btn").getAttribute("title"), /Réafficher le renard/);
+
+  // Clicking burrow again re-shows the fox
+  posted.length = 0;
+  getEl("card-bunny-btn").click();
+  const showFoxMsg = posted.find((m) => m.type === "toggleCompanion");
+  assert.ok(showFoxMsg && showFoxMsg.out === true && showFoxMsg.species === "fox");
+
+  // Count-up at 42m10s -> never triggers stretch/landing/stillThere; fox stays chill
   fakeNow += (42 * 60 + 10) * 1000;
   tick1s();
   assert.equal(getEl("pill-text").textContent, "42:10");
   assert.equal(getEl("active-timer").textContent, "42:10");
   assert.equal(posted.some((m) => m.type === "enterStretch" || m.type === "enterLanding"), false);
+  assert.equal(posted.filter((m) => m.type === "companionSync").at(-1).mood, "chill");
 
   // Still There & Away Recovery must be ignored in free mode
   ctx.BreakGuardianHost.enterStillThereCheckin(300, 60);
@@ -1413,91 +1452,316 @@ test("Free/Companion mode counts up with no alarms, runs in place, nods off at 9
   ctx.BreakGuardianHost.enterAwayRecovery(360);
   assert.equal(getEl("panel-away").classList.contains("is-hidden"), true);
 
-  // At 95m -> pill formats cleanly as 1h35, timer as 1:35:00, subtitle warns 90 min+, and mood switches to free_tired (>= 90m)
-  fakeNow += (52 * 60 + 50) * 1000; // total 95m00s
+  // At 50m -> silent water bowl appears (mood="water"); clicking fox or notch water increments & plays drinking
+  fakeNow += (7 * 60 + 50) * 1000; // total 50m00s
   tick1s();
-  assert.equal(getEl("pill-text").textContent, "1h35");
-  assert.equal(getEl("active-timer").textContent, "1:35:00");
-  assert.equal(getEl("card-subtitle").textContent, "90 min+ sans pause");
-  assert.equal(pillSprite.getAttribute("data-mood"), "free_tired");
-  assert.equal(posted.some((m) => m.type === "enterStretch" || m.type === "enterLanding"), false);
+  assert.equal(posted.filter((m) => m.type === "companionSync").at(-1).mood, "water");
+  assert.equal(getEl("card-subtitle").textContent, "Un peu d'eau ?");
+
+  // Auto-dismiss after 10 min if ignored (at 60m00s) -> returns silently to chill
+  fakeNow += 10 * 60 * 1000;
+  tick1s();
+  assert.equal(posted.filter((m) => m.type === "companionSync").at(-1).mood, "chill");
+
+  // At 90m -> fox enters joyful play bow ("impatient")
+  fakeNow += 30 * 60 * 1000; // total 90m00s
+  tick1s();
+  assert.equal(getEl("pill-text").textContent, "1h30");
+  assert.equal(getEl("active-timer").textContent, "1:30:00");
+  assert.equal(getEl("card-subtitle").textContent, "90 min+ — on se dégourdit ?");
+  assert.equal(posted.filter((m) => m.type === "companionSync").at(-1).mood, "impatient");
+
+  // At 115m (55m after the 60m auto-dismiss), the 2nd 50m water bowl is active; drinking it via companion reveals "tired" (>= 115m)!
+  fakeNow += 25 * 60 * 1000; // total 115m00s
+  tick1s();
+  assert.equal(posted.filter((m) => m.type === "companionSync").at(-1).mood, "water");
+  posted.length = 0;
+  ctx.BreakGuardianHost.triggerWaterFromCompanion();
+  assert.equal(posted.some((m) => m.type === "drink" && m.count === 1), true);
+  const drinkSync = posted.filter((m) => m.type === "companionSync").at(-1);
+  assert.equal(drinkSync.mood, "drinking");
+  assert.equal(drinkSync.drinkSeq, 1);
+  ctx.BreakGuardianHost.notifyFoxDrinkDone(1);
+  assert.equal(getEl("card-subtitle").textContent, "115 min+ — petite pause ?");
+  assert.equal(posted.filter((m) => m.type === "companionSync").at(-1).mood, "tired");
+
+  // CoreAudio meeting -> overrides to sober "meeting" (blinks only)
+  ctx.BreakGuardianHost.applyHostState({ inMeeting: true });
+  assert.equal(posted.filter((m) => m.type === "companionSync").at(-1).mood, "meeting");
+  assert.equal(getEl("card-state-badge").textContent, "Compagnon · Micro actif");
+  ctx.BreakGuardianHost.applyHostState({ inMeeting: false });
+  assert.equal(posted.filter((m) => m.type === "companionSync").at(-1).mood, "tired");
+
+  // Silent idle sleep >= 5 min via CGEventSource -> fox curls into "sleep" with ZERO modal, chrono keeps running, AND resets fatigue!
+  ctx.BreakGuardianHost.applyHostState({ freeIdleSeconds: 300 });
+  assert.equal(posted.filter((m) => m.type === "companionSync").at(-1).mood, "sleep");
+  assert.equal(getEl("card-subtitle").textContent, "Renard en boule…");
+  assert.equal(getEl("panel-away").classList.contains("is-hidden"), true);
+  assert.equal(getEl("still-there-box").classList.contains("is-hidden"), true);
+  // User returns -> 3m+ real break reset fatigue back to fresh chill!
+  fakeNow += 60 * 1000; // total 116m00s (chrono never froze!)
+  ctx.BreakGuardianHost.applyHostState({ freeIdleSeconds: 0 });
+  tick1s();
+  assert.equal(getEl("pill-text").textContent, "1h56");
+  assert.equal(posted.filter((m) => m.type === "companionSync").at(-1).mood, "chill");
 
   // Corrupted free snapshot with blockStartMs=0 falls back safely to sleep (never 57 years!)
   ctx.BreakGuardianHost.restoreSession({ phase: "free", blockStartMs: 0 });
   assert.equal(getEl("pill-text").textContent, "Zzz");
-  // Restore valid 95m free session before testing finish-to-interstitial
-  ctx.BreakGuardianHost.restoreSession({ phase: "free", intent: "Hobonichi soirée", blockStartMs: fakeNow - 95 * 60_000 });
-  tick1s();
 
-  // Finish free session -> enters interstitial just like a normal focus session (no overtime wording)
+  // Restore valid 95m free session (with companionOutBeforeFree=false) -> finish closes fox cleanly!
+  ctx.BreakGuardianHost.restoreSession({
+    phase: "free",
+    intent: "Hobonichi soirée",
+    blockStartMs: fakeNow - 95 * 60_000,
+    companionOut: true,
+    companionOutBeforeFree: false,
+    freeActiveStreakSeconds: 95 * 60
+  });
+  tick1s();
+  posted.length = 0;
   getEl("btn-finish").click();
   assert.equal(getEl("panel-interstitial").classList.contains("is-hidden"), false);
   assert.equal(getEl("summary-duration").textContent, "95 min");
   assert.equal(getEl("summary-hint").textContent, "Session libre");
   assert.equal(getEl("interstitial-note").value, "Hobonichi soirée");
+  assert.equal(posted.some((m) => m.type === "toggleCompanion" && m.out === false), true, "Exiting Free must close auto-opened fox when bunny was tucked in before");
 
   posted.length = 0;
   getEl("btn-next-block").click();
   assert.equal(posted.some((m) => m.type === "completeInterstitial" && m.save === true && m.minutes === 95), true);
   assert.equal(posted.some((m) => m.type === "prepareNextBlock"), true);
 
-  // Quick sleep ("Passer en dodo") from Free mode stops without logging
+  // If bunny WAS popped out before Free, exiting Free via "Passer en dodo" restores bunny out (even if fox was hidden mid-Free!)
+  // Also test Off-screen mode in Free prevents silent idle sleep!
+  getEl("card-bunny-btn").click(); // Pop bunny out before Free
   presetFree.click();
+  getEl("offline-toggle").toggle(true);
   getEl("btn-start").click();
+  assert.equal(getEl("card-state-badge").textContent, "Compagnon · Hors ordi");
   fakeNow += 5 * 60_000;
+  ctx.BreakGuardianHost.applyHostState({ freeIdleSeconds: 400 });
   tick1s();
+  assert.equal(posted.filter((m) => m.type === "companionSync").at(-1).mood, "impatient", "Off-screen Free mode must stay awake (never sleep) and preserve chained 95m fatigue");
+  // Hide fox mid-Free, then exit via Passer en dodo -> must restore bunny out!
+  getEl("card-bunny-btn").click();
   posted.length = 0;
   getEl("btn-cancel-block").click();
   assert.equal(posted.some((m) => m.type === "cancelBlock"), true);
   assert.equal(posted.some((m) => m.type === "completeInterstitial"), false);
+  assert.equal(posted.some((m) => m.type === "toggleCompanion" && m.out === true && m.species === "bunny"), true, "Must restore pre-Free detached bunny state on exit");
   assert.equal(getEl("pill-text").textContent, "Zzz");
+});
 
-  // Verify free mood runs (row 4) and grooms (row 9/2), and free_tired nods off (row 7) + runs (row 4)
-  const freeRows = new Set();
-  for (const r of [0.1, 0.7]) {
-    let t = null;
-    const sp = createFakeElement("free-sp");
-    const bunnyCtx = vm.createContext({
-      window: {},
-      document: { createElement: () => sp },
-      setTimeout: (fn) => { t = fn; return 1; },
-      clearTimeout() {},
-      setInterval() { return 1; },
-      clearInterval() {},
-      Math: { ...Math, random: () => r, floor: Math.floor }
-    });
-    bunnyCtx.window = bunnyCtx;
-    vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), bunnyCtx);
-    const el = bunnyCtx.BreakGuardianBunny.mount(createFakeElement("slot"));
-    bunnyCtx.BreakGuardianBunny.setMood(el, "free");
-    t();
-    freeRows.add(el.getAttribute("data-row"));
-  }
-  assert.equal(freeRows.has("4"), true, "free mood must occasionally run (row 4)");
-  assert.equal(freeRows.has("2") || freeRows.has("9"), true, "free mood must also groom/hop (row 2/9)");
+test("fox.js engine runs autonomous chill (groom, stretch, solo play_star), sober meeting blinks, play bow, tired startle & drinking callback", () => {
+  const sprite = createFakeElement("fox-sprite-test");
+  const slot = createFakeElement("fox-slot");
+  let nextId = 1;
+  const timeouts = new Map();
 
-  const freeTiredRows = new Set();
-  for (const r of [0.1, 0.7, 0.95]) {
-    let t = null;
-    const sp = createFakeElement("ft-sp");
-    const bunnyCtx = vm.createContext({
-      window: {},
-      document: { createElement: () => sp },
-      setTimeout: (fn) => { t = fn; return 1; },
-      clearTimeout() {},
-      setInterval() { return 1; },
-      clearInterval() {},
-      Math: { ...Math, random: () => r, floor: Math.floor }
-    });
-    bunnyCtx.window = bunnyCtx;
-    vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), bunnyCtx);
-    const el = bunnyCtx.BreakGuardianBunny.mount(createFakeElement("slot"));
-    bunnyCtx.BreakGuardianBunny.setMood(el, "free_tired");
-    t();
-    freeTiredRows.add(el.getAttribute("data-row"));
+  const ctx = vm.createContext({
+    window: {},
+    document: { createElement: () => sprite },
+    setTimeout: (fn, ms) => {
+      const id = nextId++;
+      timeouts.set(id, { fn, ms });
+      return id;
+    },
+    clearTimeout: (id) => { timeouts.delete(id); },
+    WeakMap,
+    Math
+  });
+  ctx.window = ctx;
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/fox.js"), "utf8"), ctx);
+  const el = ctx.BreakGuardianFox.mount(slot, "chill");
+  assert.equal(sprite.className, "fox-sprite");
+  assert.equal(sprite.style.backgroundPosition, "0% 11.1111%");
+
+  // Repeated setMood("chill") without forceRestart must NOT reset active organic timer
+  const [firstId] = timeouts.keys();
+  ctx.BreakGuardianFox.setMood(el, "chill");
+  assert.equal(timeouts.has(firstId), true);
+
+  // Verify chill hits groom (row 8), stretch (row 9), and spontaneous play_star (row 5), never impatient play bow (row 6 col 0/1)
+  const chillRows = new Set();
+  const chillPositions = new Set();
+  for (let i = 0; i < 400; i++) {
+    const [id, entry] = timeouts.entries().next().value;
+    timeouts.delete(id);
+    entry.fn();
+    chillRows.add(sprite.getAttribute("data-row"));
+    chillPositions.add(sprite.style.backgroundPosition);
   }
-  assert.equal(freeTiredRows.has("7"), true, "free_tired must nod off (row 7)");
-  assert.equal(freeTiredRows.has("4"), true, "free_tired can still occasionally run (row 4)");
+  assert.equal(chillRows.has("8"), true, "chill must autonomously groom (row 8)");
+  assert.equal(chillRows.has("9"), true, "chill must autonomously stretch (row 9)");
+  assert.equal(chillRows.has("5"), true, "chill must spontaneously solo-play with star (row 5)");
+  assert.equal(chillPositions.has("0% 66.6667%"), false, "chill must NOT trigger impatient play bow (row 6 col 0)");
+
+  // Meeting mode: strictly row 1 blinks only
+  ctx.BreakGuardianFox.setMood(el, "meeting");
+  const meetingRows = new Set();
+  for (let i = 0; i < 40; i++) {
+    const [id, entry] = timeouts.entries().next().value;
+    timeouts.delete(id);
+    entry.fn();
+    meetingRows.add(sprite.getAttribute("data-row"));
+  }
+  assert.deepEqual([...meetingRows], ["1"], "meeting mood must only blink on row 1");
+
+  // Impatient: play bow tail wags (row 6 col 0 <-> col 1 -> col 2)
+  ctx.BreakGuardianFox.setMood(el, "impatient");
+  const impPos = new Set();
+  for (let i = 0; i < 12; i++) {
+    const [id, entry] = timeouts.entries().next().value;
+    timeouts.delete(id);
+    entry.fn();
+    impPos.add(sprite.style.backgroundPosition);
+  }
+  assert.equal(impPos.has("0% 66.6667%") && impPos.has("50% 66.6667%"), true, "impatient must wag tail in play bow");
+
+  // Tired: seated nodding + .is-startle on row 7 col 2
+  ctx.BreakGuardianFox.setMood(el, "tired");
+  assert.equal(sprite.style.backgroundPosition, "0% 77.7778%");
+  let sawStartle = false;
+  for (let i = 0; i < 16; i++) {
+    const [id, entry] = timeouts.entries().next().value;
+    timeouts.delete(id);
+    entry.fn();
+    if (sprite.classList.contains("is-startle")) sawStartle = true;
+  }
+  assert.equal(sawStartle, true, "tired must trigger is-startle wake-up");
+
+  // Water: rests on row 3 col 0
+  ctx.BreakGuardianFox.setMood(el, "water");
+  assert.equal(sprite.style.backgroundPosition, "0% 33.3333%");
+
+  // Drinking one-shot runs ~2640ms and calls onComplete
+  let drinkDone = false;
+  let drinkTotalMs = 0;
+  ctx.BreakGuardianFox.setMood(el, "drinking", true, () => { drinkDone = true; });
+  while (timeouts.size > 0 && !drinkDone) {
+    const [id, entry] = timeouts.entries().next().value;
+    timeouts.delete(id);
+    drinkTotalMs += entry.ms;
+    entry.fn();
+  }
+  assert.equal(drinkDone, true, "drinking must fire onComplete");
+  assert.equal(drinkTotalMs, 2640, "drinking total duration must match 2640ms");
+
+  // Pet one-shot runs 2170ms on row 2 and calls onComplete
+  let petDone = false;
+  let petTotalMs = 0;
+  ctx.BreakGuardianFox.setMood(el, "pet", true, () => { petDone = true; });
+  assert.equal(sprite.getAttribute("data-row"), "2");
+  while (timeouts.size > 0 && !petDone) {
+    const [id, entry] = timeouts.entries().next().value;
+    timeouts.delete(id);
+    petTotalMs += entry.ms;
+    entry.fn();
+  }
+  assert.equal(petDone, true, "pet must fire onComplete");
+  assert.equal(petTotalMs, 2170, "pet total duration must match 2170ms");
+
+  // Unmount clears pending timers cleanly
+  ctx.BreakGuardianFox.setMood(el, "sleep");
+  assert.equal(sprite.style.backgroundPosition, "0% 0%");
+  ctx.BreakGuardianFox.unmount(el);
+  assert.equal(timeouts.size, 0, "unmount must clear active timers");
+});
+
+test("companion.js switches to fox cleanly, ignores proximity listening, pets on click, and syncs water bowl clicks without double-counting", () => {
+  const posted = [];
+  const timeouts = new Map();
+  let nextId = 1;
+  let currentSprite = null;
+  const stage = createFakeElement("stage");
+  const hoverPill = createFakeElement("hover-pill");
+  const dockBtn = createFakeElement("dock-btn");
+  const resetBtn = createFakeElement("reset-corner-btn");
+  const slot = createFakeElement("bunny-slot");
+  const byId = { "bunny-slot": slot, "hover-pill": hoverPill, "dock-btn": dockBtn, "reset-corner-btn": resetBtn };
+
+  const ctx = vm.createContext({
+    window: {
+      webkit: { messageHandlers: { companion: { postMessage(msg) { posted.push(msg); } } } }
+    },
+    document: {
+      documentElement: { lang: "en" },
+      createElement() {
+        currentSprite = createFakeElement("sprite");
+        return currentSprite;
+      },
+      getElementById(id) { return byId[id] || createFakeElement(id); },
+      querySelector(sel) { return sel === ".stage" ? stage : null; },
+      querySelectorAll() { return []; }
+    },
+    setTimeout(fn, ms) {
+      const id = nextId++;
+      timeouts.set(id, { fn, ms });
+      return id;
+    },
+    clearTimeout(id) { timeouts.delete(id); },
+    setInterval() { return 1; },
+    clearInterval() {},
+    WeakMap,
+    Math, String, Boolean, Number, Array, Object
+  });
+  ctx.window = ctx;
+  ctx.window.webkit = { messageHandlers: { companion: { postMessage(msg) { posted.push(msg); } } } };
+
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/i18n.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/bunny.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/fox.js"), "utf8"), ctx);
+  vm.runInContext(fs.readFileSync(path.join(repoDir, "ui/companion.js"), "utf8"), ctx);
+
+  // Switch companion to fox
+  ctx.CompanionHost.sync({ species: "fox", mood: "chill", phase: "free", timer: "04:12", language: "fr" });
+  assert.equal(stage.getAttribute("data-species"), "fox");
+  assert.equal(currentSprite.className, "fox-sprite");
+  assert.equal(currentSprite.getAttribute("data-mood"), "chill");
+  assert.match(dockBtn.getAttribute("title"), /Caresser le renard/);
+
+  // Proximity (100px) & hover must NOT switch fox to listening
+  ctx.CompanionHost.setProximity(true, false);
+  assert.equal(currentSprite.getAttribute("data-mood"), "chill");
+  ctx.CompanionHost.setProximity(true, true);
+  assert.equal(currentSprite.getAttribute("data-mood"), "chill");
+  assert.equal(stage.classList.contains("is-hovering"), true);
+  ctx.CompanionHost.setProximity(false, false);
+  assert.equal(stage.classList.contains("is-hovering"), false);
+
+  // Clicking fox at rest pets it (row 2) and never sends dockBack
+  posted.length = 0;
+  dockBtn.click();
+  assert.equal(currentSprite.getAttribute("data-mood"), "pet");
+  assert.equal(currentSprite.getAttribute("data-row"), "2");
+  assert.equal(posted.some((m) => m.type === "dockBack"), false);
+
+  // Water bowl displayed -> clicking fox sends foxDrink ONCE (double-click protected) & plays drinking
+  ctx.CompanionHost.resetLocalActions();
+  ctx.CompanionHost.sync({ species: "fox", mood: "water", phase: "free", timer: "50:00", language: "fr" });
+  assert.equal(currentSprite.getAttribute("data-mood"), "water");
+  assert.match(dockBtn.getAttribute("title"), /Boire un verre/);
+  posted.length = 0;
+  dockBtn.click();
+  dockBtn.click(); // accidental double-click must be ignored!
+  assert.equal(posted.filter((m) => m.type === "foxDrink").length, 1);
+  assert.equal(currentSprite.getAttribute("data-mood"), "drinking");
+
+  // Incoming host sync for that same drink must NOT restart drinking from frame 0, and completion emits foxDrinkDone(1)
+  ctx.CompanionHost.sync({ species: "fox", mood: "drinking", phase: "free", timer: "50:01", drinkSeq: 1 });
+  let safety = 0;
+  while (!posted.some((m) => m.type === "foxDrinkDone") && timeouts.size > 0 && safety < 30) {
+    safety += 1;
+    // Run the shortest pending timeout (fox animation step, not the 4500ms guard)
+    const sorted = [...timeouts.entries()].sort((a, b) => a[1].ms - b[1].ms);
+    const [id, entry] = sorted[0];
+    timeouts.delete(id);
+    entry.fn();
+  }
+  const doneMsg = posted.find((m) => m.type === "foxDrinkDone");
+  assert.ok(doneMsg && doneMsg.drinkSeq === 1, "foxDrinkDone must emit with synced drinkSeq=1");
 });
 
 test("Lunch prompt never hijacks open launch card, skip-today dismisses cleanly, and pause resume emits endPause", () => {
