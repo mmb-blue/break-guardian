@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.8.1 — 2026-12-26
+
+### Fixed
+- **Fixed stuck `[timer] [◉]` hover bar above desktop fox/bunny:** Removed WebKit CSS `.stage:hover` rules from `ui/companion.css` (which could stay permanently stuck after hovering or dragging a floating non-activating `NSPanel`) so the hover bar and corner reset button are driven exclusively by `.stage.is-hovering` via Swift's 50 ms `NSEvent.mouseLocation` tracker (scheduled on `.common` RunLoop mode with an immediate initial sync on show).
+
 ## v2.8.0 — 2026-12-26
 
 ### Added

@@ -157,10 +157,13 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
         proximityTimer?.invalidate()
         lastNearState = false
         lastHoverState = false
-        proximityTimer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+        pushProximity(force: true)
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
             guard let self = self, self.isVisible else { return }
             self.pushProximity(force: false)
         }
+        RunLoop.main.add(timer, forMode: .common)
+        proximityTimer = timer
     }
 
     private func stopProximityWatch() {

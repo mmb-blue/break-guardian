@@ -157,8 +157,11 @@ test("no magnet distortion & detached companion matches hostMood without floatin
   assert.doesNotMatch(appJs, /updateLiquidPath/);
   const compHtml = fs.readFileSync(path.join(repoDir, "ui/companion.html"), "utf8");
   const compJs = fs.readFileSync(path.join(repoDir, "ui/companion.js"), "utf8");
+  const compCss = fs.readFileSync(path.join(repoDir, "ui/companion.css"), "utf8");
   assert.doesNotMatch(compHtml + compJs, /ROAM_POOL|ambientFloat/);
   assert.match(compJs, /setProximity/);
+  // Hover bar & corner reset MUST use .is-hovering (driven by Swift NSEvent.mouseLocation), never CSS .stage:hover (sticks in WKWebView NSPanel)
+  assert.doesNotMatch(compCss, /\.stage(?:\[[^\]]*\])?:hover/);
 });
 
 test("bunny engine uses wide random intervals, burst sequences, and never resets timer on repeated setMood", () => {

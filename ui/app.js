@@ -150,8 +150,8 @@
     notchWidth: 0,
     notchHeight: 0,
     updateStatus: {
-      currentVersion: "2.8.0",
-      latestVersion: "2.8.0",
+      currentVersion: "2.8.1",
+      latestVersion: "2.8.1",
       updateAvailable: false,
       state: "idle",
       message: ""
@@ -566,7 +566,7 @@
       const showFooterUpdate = hasUpdate && !state.settingsOpen;
       btnFooterUpdate.classList.toggle("is-hidden", !showFooterUpdate);
       if (showFooterUpdate && footerUpdateLabel) {
-        const latVer = state.updateStatus.latestVersion || state.updateStatus.currentVersion || "2.8.0";
+        const latVer = state.updateStatus.latestVersion || state.updateStatus.currentVersion || "2.8.1";
         footerUpdateLabel.textContent = tr("footerUpdatePill", { ver: latVer });
       }
     }
@@ -672,7 +672,7 @@
 
       settingsUpdateRow.classList.toggle("is-hidden", state.isSetupMode);
       const upd = state.updateStatus || {};
-      const curVer = upd.currentVersion || "2.8.0";
+      const curVer = upd.currentVersion || "2.8.1";
       const latVer = upd.latestVersion || curVer;
       if (upd.state === "installing") {
         setUpdateStatus.textContent = tr("updateAvailableText", { ver: latVer, cur: curVer });

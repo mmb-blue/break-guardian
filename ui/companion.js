@@ -149,8 +149,11 @@
   applyMood();
   applyLanguage();
 
+  const isNative = Boolean(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.companion);
+
   stage.addEventListener("mouseenter", () => {
     isHovering = true;
+    if (!isNative) stage.classList.add("is-hovering");
     applyMood();
   });
   stage.addEventListener("mouseleave", () => {

@@ -35,7 +35,7 @@ html, body {
   pointer-events: none;
 }
 
-.stage:hover .hover-bar,
+/* Driven strictly by .is-hovering (Swift NSEvent.mouseLocation) to avoid stuck WKWebView :hover on NSPanel */
 .stage.is-hovering .hover-bar {
   gap: 4px;
   pointer-events: auto;
@@ -49,7 +49,6 @@ html, body {
   transition: opacity 160ms ease, transform 160ms ease, gap 120ms ease;
 }
 
-.stage[data-species="fox"]:hover .hover-bar,
 .stage[data-species="fox"].is-hovering .hover-bar {
   opacity: 1;
   transform: translateY(0);
@@ -91,7 +90,6 @@ html, body {
   cursor: pointer;
 }
 
-.stage:hover .corner-reset-btn,
 .stage.is-hovering .corner-reset-btn {
   width: 22px;
   border-width: 1px;
