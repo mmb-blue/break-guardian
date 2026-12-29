@@ -112,6 +112,7 @@
   let sessionPersistReady = false;
   let lastSavedSessionJson = "";
   let inputPersistTimer = null;
+  let lastCompanionSyncKey = "";
 
   const state = {
     language: "en",
@@ -150,8 +151,8 @@
     notchWidth: 0,
     notchHeight: 0,
     updateStatus: {
-      currentVersion: "2.8.1",
-      latestVersion: "2.8.1",
+      currentVersion: "2.8.2",
+      latestVersion: "2.8.2",
       updateAvailable: false,
       state: "idle",
       message: ""
@@ -358,6 +359,7 @@
   const FOX_DRINK_MS = 2700;
   const BUNNY_DRINK_MS = 4800;
   const REST_RESET_SECONDS = 180;
+  const FREE_AUTO_SLEEP_SECONDS = 60 * 60;
 
   function computeVisualState() {
     if (state.inMeeting && ["focus", "free", "stretch", "overtime"].includes(state.phase)) {
@@ -566,7 +568,7 @@
       const showFooterUpdate = hasUpdate && !state.settingsOpen;
       btnFooterUpdate.classList.toggle("is-hidden", !showFooterUpdate);
       if (showFooterUpdate && footerUpdateLabel) {
-        const latVer = state.updateStatus.latestVersion || state.updateStatus.currentVersion || "2.8.1";
+        const latVer = state.updateStatus.latestVersion || state.updateStatus.currentVersion || "2.8.2";
         footerUpdateLabel.textContent = tr("footerUpdatePill", { ver: latVer });
       }
     }
@@ -672,7 +674,7 @@
 
       settingsUpdateRow.classList.toggle("is-hidden", state.isSetupMode);
       const upd = state.updateStatus || {};
-      const curVer = upd.currentVersion || "2.8.1";
+      const curVer = upd.currentVersion || "2.8.2";
       const latVer = upd.latestVersion || curVer;
       if (upd.state === "installing") {
         setUpdateStatus.textContent = tr("updateAvailableText", { ver: latVer, cur: curVer });
@@ -816,14 +818,21 @@
     if (state.companionOut) {
       const species = currentCompanionSpecies();
       const companionMood = currentCompanionMood();
-      sendToHost({
-        type: "companionSync",
-        species,
-        mood: companionMood,
-        phase: visualState,
-        timer: pillText.textContent,
-        drinkSeq: state.drinkSeq
-      });
+      const timerLabel = pillText.textContent;
+      const syncKey = `${species}|${companionMood}|${visualState}|${timerLabel}|${state.drinkSeq}`;
+      if (syncKey !== lastCompanionSyncKey) {
+        lastCompanionSyncKey = syncKey;
+        sendToHost({
+          type: "companionSync",
+          species,
+          mood: companionMood,
+          phase: visualState,
+          timer: timerLabel,
+          drinkSeq: state.drinkSeq
+        });
+      }
+    } else {
+      lastCompanionSyncKey = "";
     }
     syncWindowSize();
     persistSessionState();
@@ -917,6 +926,7 @@
     state.foxWaterPromptSeconds = 0;
     state.companionOut = restoreOut;
     state.lastLocalCompanionAt = Date.now();
+    lastCompanionSyncKey = "";
     if (restoreOut) {
       const mood = currentBunnyMood({ ignoreHover: true });
       const phase = computeVisualState();
@@ -932,6 +942,41 @@
     } else {
       sendToHost({ type: "toggleCompanion", out: false, species: "bunny" });
     }
+  }
+
+  function tuckCompanionToSleep() {
+    state.companionOutBeforeFree = null;
+    state.freeIdleSeconds = 0;
+    state.foxWaterPromptActive = false;
+    state.foxWaterPromptSeconds = 0;
+    lastCompanionSyncKey = "";
+    if (state.companionOut) {
+      state.companionOut = false;
+      state.lastLocalCompanionAt = Date.now();
+      sendToHost({ type: "toggleCompanion", out: false, species: "bunny" });
+    }
+  }
+
+  function autoSleepFromFree({ fromHost = false, reason = "idle_60m", idleSeconds = FREE_AUTO_SLEEP_SECONDS } = {}) {
+    if (state.phase !== "free") return;
+    clearStillThereState();
+    state.craftModeForBlock = false;
+    state.focusSecondsSinceBreak = 0;
+    state.musicPlaying = false;
+    state.lastLocalMusicAt = Date.now();
+    tuckCompanionToSleep();
+    resetIdleToFocusMode();
+    state.phase = "sleep";
+    state.sleepEnteredAtMs = Date.now();
+    state.expanded = false;
+    if (!fromHost) {
+      sendToHost({
+        type: "freeAutoSleep",
+        reason,
+        idleSeconds: Math.max(FREE_AUTO_SLEEP_SECONDS, Math.floor(idleSeconds || 0))
+      });
+    }
+    render();
   }
 
   function startFocusBlock() {
@@ -1013,6 +1058,7 @@
     }
     state.companionOut = true;
     state.lastLocalCompanionAt = now;
+    lastCompanionSyncKey = "";
 
     state.phase = "free";
     state.expanded = false;
@@ -1135,6 +1181,9 @@
 
     intentInput.value = "";
     interstitialNote.value = "";
+    if (state.completedFromFree) {
+      tuckCompanionToSleep();
+    }
     resetIdleToFocusMode();
     sendToHost({ type: "stopForBreak", musicWasEnabled: hadMusic });
     sendToHost({ type: "lunchDone" });
@@ -1320,6 +1369,7 @@
   cardBunnyBtn.addEventListener("click", () => {
     state.companionOut = !state.companionOut;
     state.lastLocalCompanionAt = Date.now();
+    lastCompanionSyncKey = "";
     const species = currentCompanionSpecies();
     const mood = currentCompanionMood();
     const phase = computeVisualState();
@@ -1427,7 +1477,7 @@
     state.sleepEnteredAtMs = Date.now();
     state.expanded = false;
     if (wasFree) {
-      restoreCompanionAfterFree();
+      tuckCompanionToSleep();
     }
     render();
   });
@@ -1531,6 +1581,7 @@
     state.focusSecondsSinceBreak += state.completedSeconds;
     state.completedSeconds = 0;
     state.pinnedByRecovery = false;
+    tuckCompanionToSleep();
     resetIdleToFocusMode();
     state.phase = "sleep";
     state.sleepEnteredAtMs = Date.now();
@@ -1700,6 +1751,10 @@
       state.elapsedSeconds = Math.max(0, Math.floor((now - state.blockStartMs) / 1000));
 
       const canTrackIdle = !state.craftModeForBlock && !state.inMeeting;
+      if (canTrackIdle && state.freeIdleSeconds >= FREE_AUTO_SLEEP_SECONDS) {
+        autoSleepFromFree({ fromHost: false, reason: "idle_60m", idleSeconds: state.freeIdleSeconds });
+        return;
+      }
       const isFoxSleeping = canTrackIdle && state.freeIdleSeconds >= state.freeSleepIdleSeconds;
 
       if (canTrackIdle && state.freeIdleSeconds >= REST_RESET_SECONDS) {
@@ -1861,6 +1916,10 @@
         openSettings({ setupMode: true });
         return;
       }
+      if (state.phase === "free" && !state.craftModeForBlock && !state.inMeeting && state.freeIdleSeconds >= FREE_AUTO_SLEEP_SECONDS) {
+        autoSleepFromFree({ fromHost: false, reason: "idle_60m", idleSeconds: state.freeIdleSeconds });
+        return;
+      }
       render();
     },
     applyPickedMusicApp(bundleId, name) {
@@ -1887,6 +1946,10 @@
       if (sleptMs <= 0) return;
       const now = Date.now();
       if (["focus", "free", "stretch", "overtime"].includes(state.phase)) {
+        if (state.phase === "free" && !state.craftModeForBlock && sleptSeconds >= FREE_AUTO_SLEEP_SECONDS) {
+          autoSleepFromFree({ fromHost: false, reason: "system_sleep_60m", idleSeconds: sleptSeconds });
+          return;
+        }
         state.blockStartMs = Math.min(now, state.blockStartMs + sleptMs);
         if (state.phase === "free") {
           state.lastFreeTickMs = now;
@@ -1975,7 +2038,11 @@
     setCompanionOut(out) {
       state.companionOut = Boolean(out);
       state.lastLocalCompanionAt = Date.now();
+      lastCompanionSyncKey = "";
       render();
+    },
+    autoSleepFromFree(fromHost = true) {
+      autoSleepFromFree({ fromHost: Boolean(fromHost) });
     },
     triggerWaterFromCompanion() {
       triggerDrink();
@@ -2058,7 +2125,13 @@
         state.phase = "sleep";
       }
 
-      if (state.phase === "free" && state.blockStartMs > 0) {
+      if (state.phase === "free" && !state.craftModeForBlock && savedAtMs > 0 && (Date.now() - savedAtMs) >= FREE_AUTO_SLEEP_SECONDS * 1000) {
+        state.phase = "sleep";
+        state.companionOut = false;
+        state.companionOutBeforeFree = null;
+        state.focusSecondsSinceBreak = 0;
+        state.sleepEnteredAtMs = Date.now();
+      } else if (state.phase === "free" && state.blockStartMs > 0) {
         state.elapsedSeconds = Math.max(0, Math.floor((Date.now() - state.blockStartMs) / 1000));
         state.targetSeconds = 0;
         state.lastFreeTickMs = Date.now();
@@ -2094,6 +2167,7 @@
       }
 
       sessionPersistReady = true;
+      lastCompanionSyncKey = "";
       lastSavedSessionJson = JSON.stringify(buildSessionSnapshot());
       render();
     }

@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.8.2 — 2026-12-29
+
+### Fixed & Improved
+- **60-minute auto-sleep for Free · Companion (`Libre · Compagnon`) mode:** After 60 minutes of continuous inactivity (or >= 60 min of macOS system sleep / stale restart snapshot), Free mode now closes silently back to `sleep` (`Zzz`) and tucks the fox away without logging an inflated multi-hour session. Protected whenever an active microphone (`CoreAudio`) or *Off-screen session* (`craftMode`) is enabled.
+- **Clean desktop companion tuck on Sleep ("Passer en dodo" / "Dormir"):** Exiting Free mode directly to sleep now always tucks the desktop companion back into the notch instead of restoring a detached sleeping bunny on the desktop, while chaining a new focus block or starting a break still preserves the pre-Free detached companion state.
+- **Prevent companion `WKWebView` freeze over long uptimes:** Deduplicated `companionSync` payloads in both JS (`ui/app.js`) and Swift (`macos/CompanionPanel.swift`), removed blocking `requestAnimationFrame` promises on routine background syncs, and trimmed `will-change: background-position` from `.fox-sprite`.
+
 ## v2.8.1 — 2026-12-26
 
 ### Fixed

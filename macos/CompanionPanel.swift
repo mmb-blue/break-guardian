@@ -24,6 +24,7 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
     private var isLoaded: Bool = false
     private var showRevealToken: Int = 0
     private var pendingSync: (species: String, mood: String, phase: String, timerText: String, language: String, drinkSeq: Int)?
+    private var lastSyncedKey: String?
     private var dragOffset: NSPoint?
     private(set) var hasCustomPosition: Bool = false
     var onDockRequested: (() -> Void)?
@@ -111,6 +112,8 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
     func hide() {
         isVisible = false
         showRevealToken += 1
+        pendingSync = nil
+        lastSyncedKey = nil
         dragOffset = nil
         hasCustomPosition = false
         stopProximityWatch()
@@ -218,6 +221,11 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
             completion?()
             return
         }
+        let syncKey = "\(species)|\(mood)|\(phase)|\(timerText)|\(language)|\(drinkSeq)"
+        if completion == nil && syncKey == lastSyncedKey {
+            return
+        }
+        lastSyncedKey = syncKey
         let payload: [String: Any] = [
             "species": species,
             "mood": mood,
@@ -226,13 +234,19 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
             "language": language,
             "drinkSeq": drinkSeq
         ]
+        let script = completion != nil
+            ? "window.CompanionHost && window.CompanionHost.sync(payload); return await new Promise(r => requestAnimationFrame(() => r(true)));"
+            : "window.CompanionHost && window.CompanionHost.sync(payload); return true;"
         DispatchQueue.main.async { [weak self] in
             self?.webView.callAsyncJavaScript(
-                "window.CompanionHost && window.CompanionHost.sync(payload); return await new Promise(r => requestAnimationFrame(() => r(true)));",
+                script,
                 arguments: ["payload": payload],
                 in: nil,
                 in: .page
-            ) { _ in
+            ) { result in
+                if case .failure = result {
+                    self?.lastSyncedKey = nil
+                }
                 completion?()
             }
         }
@@ -258,6 +272,7 @@ final class CompanionWindowController: NSObject, WKScriptMessageHandler, WKNavig
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         isLoaded = true
+        lastSyncedKey = nil
         if let pending = pendingSync, isVisible {
             sync(species: pending.species, mood: pending.mood, phase: pending.phase, timerText: pending.timerText, language: pending.language, drinkSeq: pending.drinkSeq)
         }

@@ -1535,8 +1535,8 @@ test("Free/Companion mode spawns fox, locks burrow, runs 50m water / 90m play-bo
   assert.equal(posted.some((m) => m.type === "completeInterstitial" && m.save === true && m.minutes === 95), true);
   assert.equal(posted.some((m) => m.type === "prepareNextBlock"), true);
 
-  // If bunny WAS popped out before Free, exiting Free via "Passer en dodo" restores bunny out (even if fox was hidden mid-Free!)
-  // Also test Off-screen mode in Free prevents silent idle sleep!
+  // If bunny WAS popped out before Free:
+  // 1) Exiting Free via "Passer en dodo" (Option A) tucks companion into notch (clean desktop Zzz!)
   getEl("card-bunny-btn").click(); // Pop bunny out before Free
   presetFree.click();
   getEl("offline-toggle").toggle(true);
@@ -1546,14 +1546,79 @@ test("Free/Companion mode spawns fox, locks burrow, runs 50m water / 90m play-bo
   ctx.BreakGuardianHost.applyHostState({ freeIdleSeconds: 400 });
   tick1s();
   assert.equal(posted.filter((m) => m.type === "companionSync").at(-1).mood, "impatient", "Off-screen Free mode must stay awake (never sleep) and preserve chained 95m fatigue");
-  // Hide fox mid-Free, then exit via Passer en dodo -> must restore bunny out!
-  getEl("card-bunny-btn").click();
+  // Even after 60+ min idle, Off-screen Free mode must NOT auto-close!
+  ctx.BreakGuardianHost.applyHostState({ freeIdleSeconds: 3600 });
+  tick1s();
+  assert.equal(getEl("pill-text").textContent, "05:00", "Off-screen Free mode must ignore 60m auto-sleep");
+  // Exiting via Passer en dodo (Option A) tucks companion away cleanly instead of keeping bunny out on desktop
   posted.length = 0;
   getEl("btn-cancel-block").click();
   assert.equal(posted.some((m) => m.type === "cancelBlock"), true);
   assert.equal(posted.some((m) => m.type === "completeInterstitial"), false);
-  assert.equal(posted.some((m) => m.type === "toggleCompanion" && m.out === true && m.species === "bunny"), true, "Must restore pre-Free detached bunny state on exit");
+  assert.equal(posted.some((m) => m.type === "toggleCompanion" && m.out === false), true, "Option A: Passer en dodo from Free must tuck companion away");
+  assert.equal(getEl("pill-burrow-img").classList.contains("is-hidden"), true);
   assert.equal(getEl("pill-text").textContent, "Zzz");
+
+  // 2) If bunny was popped out before Free, J'ai fini -> Dormir (Option A) tucks companion away, whereas Enchaîner keeps bunny out!
+  getEl("card-bunny-btn").click(); // Pop bunny out before Free
+  presetFree.click();
+  getEl("offline-toggle").toggle(false);
+  getEl("btn-start").click();
+  fakeNow += 12 * 60_000;
+  tick1s();
+  posted.length = 0;
+  getEl("btn-finish").click();
+  assert.equal(posted.some((m) => m.type === "toggleCompanion" && m.out === true && m.species === "bunny"), true, "Interstitial after Free restores bunny before user chooses next action");
+  posted.length = 0;
+  getEl("btn-sleep-instead").click();
+  assert.equal(posted.some((m) => m.type === "toggleCompanion" && m.out === false), true, "Option A: Dormir after Free must tuck companion into notch");
+  assert.equal(posted.some((m) => m.type === "goToSleep"), true);
+  assert.equal(getEl("pill-text").textContent, "Zzz");
+
+  // 3) 60m continuous inactivity in normal Free mode auto-closes cleanly to Zzz with zero fake session log
+  presetFree.click();
+  getEl("btn-start").click();
+  fakeNow += 10 * 60_000;
+  tick1s();
+  // Active mic (inMeeting) protects against 60m auto-sleep
+  ctx.BreakGuardianHost.applyHostState({ inMeeting: true, freeIdleSeconds: 3600 });
+  assert.equal(getEl("card-state-badge").textContent, "Compagnon · Micro actif");
+  // Mic turns off while idle >= 3600s -> auto-sleeps cleanly without logging
+  posted.length = 0;
+  ctx.BreakGuardianHost.applyHostState({ inMeeting: false, freeIdleSeconds: 3600 });
+  assert.equal(posted.some((m) => m.type === "freeAutoSleep" && m.reason === "idle_60m"), true);
+  assert.equal(posted.some((m) => m.type === "toggleCompanion" && m.out === false), true);
+  assert.equal(posted.some((m) => m.type === "completeInterstitial"), false);
+  assert.equal(getEl("pill-text").textContent, "Zzz");
+
+  // 4) System sleep >= 60m in normal Free mode also auto-closes cleanly to Zzz
+  presetFree.click();
+  getEl("btn-start").click();
+  posted.length = 0;
+  ctx.BreakGuardianHost.adjustForSystemSleep(3600);
+  assert.equal(posted.some((m) => m.type === "freeAutoSleep" && m.reason === "system_sleep_60m"), true);
+  assert.equal(getEl("pill-text").textContent, "Zzz");
+
+  // 5) Restoring a >60m stale Free session falls back to Zzz with companion tucked in
+  ctx.BreakGuardianHost.restoreSession({
+    phase: "free",
+    blockStartMs: fakeNow - 70 * 60_000,
+    savedAtMs: fakeNow - 65 * 60_000,
+    companionOut: true
+  });
+  assert.equal(getEl("pill-text").textContent, "Zzz");
+  assert.equal(getEl("pill-burrow-img").classList.contains("is-hidden"), true);
+
+  // 6) companionSync deduplicates identical ticks (no 1Hz spam when pill timer & mood are unchanged)
+  presetFree.click();
+  getEl("btn-start").click();
+  fakeNow += 65 * 60_000; // 1h05 (pill displays "1h05", changes only per minute)
+  tick1s();
+  posted.length = 0;
+  fakeNow += 1000; // +1s -> pill still "1h05", mood still "chill"
+  tick1s();
+  assert.equal(posted.filter((m) => m.type === "companionSync").length, 0, "companionSync must not spam identical state every second");
+  getEl("btn-cancel-block").click();
 });
 
 test("fox.js engine runs autonomous chill (groom, stretch, solo play_star), sober meeting blinks, play bow, tired startle & drinking callback", () => {

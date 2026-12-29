@@ -126,6 +126,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
     private var lastExpandedAt: Date = .distantPast
 
     private static let topOverlayLevel = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.popUpMenuWindow)) + 1)
+    private static let freeAutoSleepIdleSeconds = 3600
 
     private var activeIntent: String = ""
     private var activeTargetMinutes: Int = 50
@@ -167,9 +168,19 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         self.bridge = bridge
         self.logger = logger ?? EventLogger(logPath: config.eventLogFile, jsonlPath: config.eventJsonlFile)
         self.setupPending = needsSetup
-        if let restored = bridge.loadSessionState() {
+        if var restored = bridge.loadSessionState() {
+            var rPhase = restored["phase"] as? String ?? "sleep"
+            let rCraft = restored["craftModeForBlock"] as? Bool ?? false
+            let savedAtMs = (restored["savedAtMs"] as? NSNumber)?.doubleValue ?? 0
+            if rPhase == "free", !rCraft, savedAtMs > 0,
+               (Date().timeIntervalSince1970 * 1000.0 - savedAtMs) >= Double(Self.freeAutoSleepIdleSeconds * 1000) {
+                rPhase = "sleep"
+                restored["phase"] = "sleep"
+                restored["companionOut"] = false
+                restored["companionOutBeforeFree"] = NSNull()
+                restored["focusSecondsSinceBreak"] = 0
+            }
             self.pendingRestoredSession = restored
-            let rPhase = restored["phase"] as? String ?? "sleep"
             let allowedPhases: Set<String> = ["sleep", "focus", "free", "stretch", "overtime", "pause", "interstitial", "away"]
             if allowedPhases.contains(rPhase) {
                 self.activePhase = rPhase
@@ -182,7 +193,7 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             if let targetSec = (restored["targetSeconds"] as? NSNumber)?.intValue, targetSec >= 60 {
                 self.activeTargetMinutes = max(1, Int(round(Double(targetSec) / 60.0)))
             }
-            self.craftModeForBlock = restored["craftModeForBlock"] as? Bool ?? false
+            self.craftModeForBlock = rCraft
         }
 
         let initialRect = NSRect(x: 0, y: 0, width: 256, height: 40)
@@ -507,6 +518,37 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
         }
     }
 
+    private func triggerFreeAutoSleep(reason: String, idleOrSleptSeconds: Int, notifyWebView: Bool = true) {
+        guard activePhase == "free" else { return }
+        awayTriggeredForBlock = false
+        lastReportedFreeIdle = 0
+        resetIdleTracking(clearCraftMode: true)
+        activePhase = "sleep"
+        activeIntent = ""
+        companion.hide()
+        bridge.restoreVolumeOnly()
+        logger.log(
+            source: .auto,
+            event: "FREE_AUTO_SLEEP",
+            mode: "sleep",
+            details: "reason=\(reason) | elapsed_idle=\(idleOrSleptSeconds)s"
+        )
+        bridge.updateLiveStatus(
+            phase: "sleep",
+            intent: "",
+            targetMinutes: 0,
+            drinksCount: bridge.currentWaterCount()
+        )
+        if notifyWebView {
+            DispatchQueue.main.async { [weak self] in
+                self?.webView.evaluateJavaScript(
+                    "window.BreakGuardianHost && window.BreakGuardianHost.autoSleepFromFree(true);",
+                    completionHandler: nil
+                )
+            }
+        }
+    }
+
     @objc private func systemWillSleep() {
         sleepStartedAt = Date()
         logger.log(source: .system, event: "SYSTEM_SLEEP", mode: activePhase, details: "mac_sleeping")
@@ -529,6 +571,13 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             }
         }
         guard slept > 0 else { return }
+        if activePhase == "free", !craftModeForBlock {
+            let effectiveIdle = Int(min(bridge.idleSeconds(), max(0, Date().timeIntervalSince(idleWatchResetAt))))
+            if slept >= Self.freeAutoSleepIdleSeconds || effectiveIdle >= Self.freeAutoSleepIdleSeconds {
+                triggerFreeAutoSleep(reason: "wake_60m", idleOrSleptSeconds: max(slept, effectiveIdle))
+                return
+            }
+        }
         if slept > 15 && stillThereActive {
             resetIdleTracking(clearCraftMode: false)
         }
@@ -679,7 +728,12 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
             if self.activePhase == "free" {
                 let rawIdle = self.bridge.idleSeconds()
                 let sinceReset = Date().timeIntervalSince(self.idleWatchResetAt)
-                self.lastReportedFreeIdle = Int(min(rawIdle, max(0, sinceReset)))
+                let effectiveIdle = Int(min(rawIdle, max(0, sinceReset)))
+                if !inMeeting && !self.craftModeForBlock && effectiveIdle >= Self.freeAutoSleepIdleSeconds {
+                    self.triggerFreeAutoSleep(reason: "idle_60m", idleOrSleptSeconds: effectiveIdle)
+                } else {
+                    self.lastReportedFreeIdle = effectiveIdle
+                }
             } else {
                 self.lastReportedFreeIdle = 0
             }
@@ -1248,6 +1302,11 @@ final class IslandWindowController: NSObject, WKScriptMessageHandler, WKNavigati
 
         case "restoreVolumeOnly":
             bridge.restoreVolumeOnly()
+
+        case "freeAutoSleep":
+            let reason = String((body["reason"] as? String ?? "idle_60m").prefix(48))
+            let idleSec = max(Self.freeAutoSleepIdleSeconds, (body["idleSeconds"] as? NSNumber)?.intValue ?? Self.freeAutoSleepIdleSeconds)
+            triggerFreeAutoSleep(reason: reason, idleOrSleptSeconds: idleSec, notifyWebView: false)
 
         case "cancelBlock":
             activePhase = "sleep"

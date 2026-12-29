@@ -208,7 +208,7 @@ html, body {
   background-size: 300% 1000%;
   background-repeat: no-repeat;
   transform-origin: 50% 92%;
-  will-change: transform, background-position;
+  will-change: transform;
   pointer-events: none;
   filter: none;
   animation: foxGroundedBreathe 4.2s ease-in-out infinite;
